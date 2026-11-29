@@ -169,5 +169,87 @@ class TestDetalhe(unittest.TestCase):
         self.assertEqual(d[0]["liquido"], 54.0)
 
 
+class TestCorrecoesDoPrint(unittest.TestCase):
+    """Cenário do teste no staging: duas motos com o mesmo custo por km, um turno curto com gastos extras."""
+    CUSTOS_IGUAIS = {"zezinho": 0.2863, "dito": 0.2863}
+
+    def cenario(self):
+        return [
+            turno("2026-11-28", "zezinho", km=167, bruto=364.0, extras=16.0, piloto="zezinho", email="z@x.com", dur=120),
+            turno("2026-11-29", "dito", km=30, bruto=30.0, extras=15.0, piloto="Dito", email="d@x.com", dur=60),
+        ]
+
+    def test_gastos_extras_nao_tornam_a_moto_mais_cara(self):
+        ts = self.cenario()
+        moto = R.agrupar(ts, self.CUSTOS_IGUAIS, lambda t: t["moto_id"], lambda t: t["moto_id"])
+        por_nome = {l["grupo"]: l for l in moto}
+        self.assertAlmostEqual(por_nome["dito"]["custo_km"], 0.286, places=3)       # sem os R$ 15 do dia
+        self.assertAlmostEqual(por_nome["dito"]["gastos"], 15.0)
+        self.assertAlmostEqual(por_nome["dito"]["despesa"], 23.59, places=2)         # a despesa continua completa
+        achados = R.destaques(moto, [], [])
+        self.assertEqual([x for _, x in achados if "Moto mais cara" in x], [])
+
+    def test_amostra_pequena_nao_entra_na_comparacao_de_motos(self):
+        custos = {"a": 0.2, "b": 0.6}
+        ts = [turno(moto="a", km=200), turno(moto="b", km=20)]   # b tem só 20 km
+        moto = R.agrupar(ts, custos, lambda t: t["moto_id"], lambda t: t["moto_id"])
+        self.assertEqual([x for _, x in R.destaques(moto, [], []) if "Moto mais cara" in x], [])
+
+    def test_moto_realmente_mais_cara_e_apontada(self):
+        custos = {"a": 0.2, "b": 0.6}
+        ts = [turno(moto="a", km=200), turno(moto="b", km=100)]
+        moto = R.agrupar(ts, custos, lambda t: t["moto_id"], lambda t: t["moto_id"])
+        textos = [x for _, x in R.destaques(moto, [], []) if "Moto mais cara" in x]
+        self.assertEqual(len(textos), 1)
+        self.assertIn("b", textos[0])
+
+    def test_melhor_liquido_por_hora_exige_dois_pilotos(self):
+        ts = self.cenario()
+        um = R.agrupar(ts[:1], self.CUSTOS_IGUAIS, R.chave_piloto, R.rotulo_piloto)
+        self.assertEqual([x for _, x in R.destaques([], um, []) if "Melhor líquido" in x], [])
+        dois = R.agrupar(ts, self.CUSTOS_IGUAIS, R.chave_piloto, R.rotulo_piloto)
+        self.assertEqual(len([x for _, x in R.destaques([], dois, []) if "Melhor líquido" in x]), 1)
+
+    def test_resumo_separa_gastos_do_custo_dos_km(self):
+        r = R.resumo(self.cenario(), self.CUSTOS_IGUAIS)
+        self.assertAlmostEqual(r["gastos"], 31.0)
+        self.assertAlmostEqual(r["despesa"], 197 * 0.2863 + 31.0, places=2)   # 87,40 como no print
+        self.assertAlmostEqual(r["custo_km"], 0.286, places=3)
+
+
+class TestUnificarPilotos(unittest.TestCase):
+    def test_turno_antigo_junta_com_o_piloto_de_mesmo_nome(self):
+        novo = turno(piloto="zezinho", email="z@x.com")
+        antigo = turno(piloto="Zezinho")
+        del antigo["piloto_email"]
+        chave = R.criar_chave_piloto([novo, antigo])
+        self.assertEqual(chave(novo), chave(antigo))
+        linhas = R.agrupar([novo, antigo], CUSTOS, chave, R.rotulo_piloto)
+        self.assertEqual(len(linhas), 1)
+        self.assertEqual(linhas[0]["turnos"], 2)
+
+    def test_filtro_por_piloto_inclui_os_antigos(self):
+        novo = turno(piloto="zezinho", email="z@x.com")
+        antigo = turno(piloto="Zezinho")
+        del antigo["piloto_email"]
+        chave = R.criar_chave_piloto([novo, antigo])
+        self.assertEqual(len(R.filtrar_turnos([novo, antigo], pilotos={"z@x.com"}, chave_piloto_fn=chave)), 2)
+
+    def test_nome_com_dois_emails_nao_junta(self):
+        a = turno(piloto="Zé", email="ze1@x.com")
+        b = turno(piloto="Zé", email="ze2@x.com")
+        antigo = turno(piloto="Zé")
+        del antigo["piloto_email"]
+        chave = R.criar_chave_piloto([a, b, antigo])
+        self.assertEqual(chave(antigo), "nome:Zé")
+        self.assertNotEqual(chave(a), chave(b))
+
+    def test_nome_sem_email_correspondente_continua_separado(self):
+        antigo = turno(piloto="Fulano")
+        del antigo["piloto_email"]
+        chave = R.criar_chave_piloto([antigo, turno(piloto="Outro", email="o@x.com")])
+        self.assertEqual(chave(antigo), "nome:Fulano")
+
+
 if __name__ == "__main__":
     unittest.main()

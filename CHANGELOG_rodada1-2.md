@@ -91,3 +91,9 @@
 - Quem está com a página aberta perde o acesso na próxima ação (o app confere o vínculo a cada atualização).
 - A remoção só atua em pilotos da própria empresa do gestor e nunca em gestor.
 - Novos: `equipe.py`, `ui_equipe.py`, `tests/test_equipe.py`.
+
+## Ajuste da visão gerencial (após teste no staging)
+- Piloto repetido: turnos antigos (só nome) agora se unem ao piloto de mesmo nome que tem e-mail (um nome em dois e-mails não é unido).
+- "Moto mais cara por km" comparava a despesa com os gastos extras do dia (ex.: R$ 15 num turno de 30 km). Agora compara só o custo da moto
+  (combustível, peças e fixos), exige 50 km por moto e 5% de diferença. Tabelas com colunas Gastos e Custo/km moto.
+- "Melhor líquido por hora" só aparece com 2 ou mais pilotos com dados.

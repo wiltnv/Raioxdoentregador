@@ -8,13 +8,13 @@ from origens import origens_do_turno
 from turnos import FUSO
 from relatorio import (
     intervalo_periodo, filtrar_turnos, resumo, agrupar, agrupar_por_cliente, destaques,
-    linhas_detalhe, chave_piloto, rotulo_piloto,
+    linhas_detalhe, criar_chave_piloto, rotulo_piloto,
 )
 
 PERIODOS = ["Este mês", "Últimos 7 dias", "Mês passado", "Ciclo atual", "Todos", "Personalizado"]
 COLUNAS = {
-    "grupo": "Grupo", "turnos": "Turnos", "km": "Km", "bruto": "Bruto (R$)", "despesa": "Despesa (R$)",
-    "liquido": "Líquido (R$)", "ganho_km": "Ganho/km (R$)", "custo_km": "Custo/km (R$)",
+    "grupo": "Grupo", "turnos": "Turnos", "km": "Km", "bruto": "Bruto (R$)", "gastos": "Gastos (R$)",
+    "despesa": "Despesa (R$)", "liquido": "Líquido (R$)", "ganho_km": "Ganho/km (R$)", "custo_km": "Custo/km moto (R$)",
     "pct_despesa": "% despesa", "liq_h": "Líq./h (R$)",
 }
 
@@ -51,6 +51,7 @@ def render_relatorio_gerencial(db, motos_dict, moto_ativa):
     nomes_motos = {mid: m["apelido"] for mid, m in motos_dict.items()}
     nomes_locais = {l["id"]: l["nome"] for l in db.get("locais", [])}
     hoje = datetime.now(FUSO).date()
+    chave_p = criar_chave_piloto(turnos)
 
     # ---------- filtros ----------
     periodo = st.selectbox("Período", PERIODOS, index=0, key="rel_periodo")
@@ -65,7 +66,7 @@ def render_relatorio_gerencial(db, motos_dict, moto_ativa):
 
     pilotos_op, clientes_op = {}, {}
     for t in turnos:
-        pilotos_op[chave_piloto(t)] = rotulo_piloto(t)
+        pilotos_op[chave_p(t)] = rotulo_piloto(t)
         for o in origens_do_turno(t):
             k = o.get("local_id") or f"nome:{o['local']}"
             clientes_op[k] = nomes_locais.get(o.get("local_id"), o["local"])
@@ -75,7 +76,7 @@ def render_relatorio_gerencial(db, motos_dict, moto_ativa):
         sel_clientes = _selecao("Clientes", clientes_op)
         st.caption("Filtrar por cliente mantém os turnos em que o cliente aparece.")
 
-    filtrados = filtrar_turnos(turnos, data_ini, data_fim, sel_motos, sel_pilotos, sel_clientes)
+    filtrados = filtrar_turnos(turnos, data_ini, data_fim, sel_motos, sel_pilotos, sel_clientes, chave_p)
     if not filtrados:
         st.warning("Nenhum turno com esses filtros.")
         return
@@ -100,7 +101,7 @@ def render_relatorio_gerencial(db, motos_dict, moto_ativa):
 
     # ---------- quadros ----------
     por_moto = agrupar(filtrados, custos_km, lambda t: t.get("moto_id"), lambda t: nomes_motos.get(t.get("moto_id"), "Moto removida"), custo_padrao)
-    por_piloto = agrupar(filtrados, custos_km, chave_piloto, rotulo_piloto, custo_padrao)
+    por_piloto = agrupar(filtrados, custos_km, chave_p, rotulo_piloto, custo_padrao)
     por_cliente = agrupar_por_cliente(filtrados, custos_km, nomes_locais, custo_padrao)
 
     for tipo, texto in destaques(por_moto, por_piloto, por_cliente):
@@ -109,6 +110,7 @@ def render_relatorio_gerencial(db, motos_dict, moto_ativa):
     tab_m, tab_p, tab_c, tab_t = st.tabs(["🏍️ Motos", "🧑 Pilotos", "🏢 Clientes", "📋 Turnos"])
     with tab_m:
         st.dataframe(_df(por_moto, "Moto"), use_container_width=True, hide_index=True)
+        st.caption("Custo/km moto = combustível, peças e custos fixos. Despesa inclui também os gastos extras lançados nos turnos.")
     with tab_p:
         st.dataframe(_df(por_piloto, "Piloto"), use_container_width=True, hide_index=True)
     with tab_c:
