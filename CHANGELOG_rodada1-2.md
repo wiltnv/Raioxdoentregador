@@ -71,3 +71,14 @@
 - Histórico com colunas Gastos e Custo/km; Líq./h só para turnos de 10 min ou mais ("-" nos demais).
 - Formulários de fechamento deixaram de usar `st.form` (precisam de botões de adicionar origem).
 - Novos: `origens.py`, `ui_origens.py`, `tests/test_origens.py`.
+
+## Rodada 6: visão gerencial (aba "📈 4. Fechamento Gestão", só gestor)
+- Filtros: período (este mês, 7 dias, mês passado, ciclo, todos, personalizado) e, em "🔎 Filtrar", motos, pilotos e clientes.
+- Resumo: bruto, despesa, líquido, turnos, km, ganho por km, % de despesa e líquido por hora.
+- Quadros por moto, por piloto, por cliente e detalhe dos turnos.
+- Destaques automáticos: moto mais cara por km, melhor líquido por hora e clientes com líquido negativo.
+- Por cliente: km e despesa do turno são divididos entre as origens pelo valor de cada uma (exato com uma origem; estimativa com várias).
+- Exportação em CSV (separador ";" e vírgula decimal, abre direto no Excel em português).
+- Pilotos antigos (só com nome) e novos (com e-mail) aparecem separados; turnos antigos entram por cliente pelo nome gravado.
+- O autônomo continua vendo o Termômetro CLT nessa aba.
+- Novos: `relatorio.py` (regras), `ui_relatorio.py` (tela), `tests/test_relatorio.py`.

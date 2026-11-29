@@ -14,6 +14,7 @@ from auth_manager import render_tela_login
 from ui_turno import render_turno_em_andamento
 from ui_convites import render_convites_gestor
 from ui_origens import render_origens, render_gerenciar_locais, limpar_prefixo
+from ui_relatorio import render_relatorio_gerencial
 from turnos import formatar_duracao
 
 try:
@@ -539,7 +540,10 @@ with tab_garagem:
 
 if tab_clt is not None:
     with tab_clt:
-        render_aba_clt(db, motos_dict, moto_ativa)
+        if papel == "gestor":
+            render_relatorio_gerencial(db, motos_dict, moto_ativa)
+        else:
+            render_aba_clt(db, motos_dict, moto_ativa)
 
 st.divider()
 st.caption(f"Raio-X do Entregador • v{APP_VERSION} • ambiente: {st.secrets.get('APP_ENV', 'prod')}")
