@@ -82,3 +82,12 @@
 - Pilotos antigos (só com nome) e novos (com e-mail) aparecem separados; turnos antigos entram por cliente pelo nome gravado.
 - O autônomo continua vendo o Termômetro CLT nessa aba.
 - Novos: `relatorio.py` (regras), `ui_relatorio.py` (tela), `tests/test_relatorio.py`.
+
+## Rodada 7: remover piloto da empresa
+- Gestor: "🧑‍🤝‍🧑 Equipe" lista os pilotos (moto atribuída, "em turno agora") com "Remover da empresa" + confirmação.
+- Regra: o piloto perde o acesso aos dados da empresa e vira conta de autônomo com dados próprios (vazios).
+  Os turnos que ele lançou ficam no histórico da empresa; as motos dele ficam sem responsável; turno aberto é descartado.
+- Quem está com a página aberta perde o acesso na próxima ação (o app confere o vínculo a cada atualização).
+- A remoção só atua em pilotos da própria empresa do gestor e nunca em gestor.
+- Limitação conhecida: uma conta removida não consegue entrar de novo numa empresa com convite (convite é só para cadastro novo).
+- Novos: `equipe.py`, `ui_equipe.py`, `tests/test_equipe.py`.

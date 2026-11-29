@@ -7,12 +7,14 @@ from catalogo_motos import CATALOGO_MOTOS, criar_moto_do_catalogo
 from origens import campos_de_ganho
 from calculos_moto import DATA_INICIO_CICLO, PISO_CLT_MENSAL, META_CLT_DIARIA, migrate_data, calc_custos_moto
 from servicos_externos import (
-    load_state, save_state, buscar_enderecos_online, calcular_rota_osrm, interpretar_audio_gemini,
+    get_supabase, load_state, save_state, buscar_enderecos_online, calcular_rota_osrm, interpretar_audio_gemini,
     carregar_config_precos, salvar_config_precos, obter_moto_ativa_id, definir_moto_ativa,
 )
 from auth_manager import render_tela_login
 from ui_turno import render_turno_em_andamento
 from ui_convites import render_convites_gestor
+from ui_equipe import render_equipe_gestor
+from equipe import acesso_vigente
 from ui_origens import render_origens, render_gerenciar_locais, limpar_prefixo
 from ui_relatorio import render_relatorio_gerencial
 from turnos import formatar_duracao
@@ -47,6 +49,15 @@ if not user_key:
     st.stop()
 nome_usuario = perfil.get("nome", "Entregador")
 email_usuario = perfil.get("email", "")
+
+# piloto removido pelo gestor perde o acesso na hora, mesmo com a página aberta
+if papel == "piloto":
+    _sb = get_supabase()
+    if _sb and not acesso_vigente(_sb, perfil):
+        st.session_state.pop("perfil_logado", None)
+        st.session_state.pop("db", None)
+        st.warning("Seu acesso a esta empresa foi encerrado pelo gestor. Atualize a página e entre de novo para usar como autônomo.")
+        st.stop()
 
 if st.secrets.get("APP_ENV", "prod") == "staging":
     st.warning("🧪 **AMBIENTE BETA (V3.0)** — Você está testando a nova versão com dados isolados.")
@@ -147,6 +158,7 @@ else:
 if papel == "gestor" and empresa_info:
     st.info(f"🏢 **{empresa_info.get('nome_empresa')}**")
     render_convites_gestor(perfil, empresa_info)
+    render_equipe_gestor(empresa_info, db, user_key)
 
 with st.expander("🎙️ Lançar por Voz (IA Gemini — Gasolina, Turno ou Manutenção)"):
     audio_gravado = st.audio_input("Toque no microfone e fale (ex: 'Coloquei 10 litros, deu 60 reais, hodômetro 81350')", key="voz_cmd")

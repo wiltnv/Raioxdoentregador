@@ -7,6 +7,7 @@ from seguranca import (
     proximo_estado_falha, minutos_restantes,
 )
 from convites import consumir_convite, devolver_uso
+from equipe import state_key_pessoal
 from turnos import agora_utc, parse_iso
 
 COLUNAS_LOGIN = "id, email, nome, pin_hash, papel, empresa_id, state_key, tentativas_falhas, bloqueado_ate"
@@ -100,7 +101,7 @@ def cadastrar_usuario(nome: str, email: str, pin: str, papel: str, nome_empresa:
 
         empresa_id = None
         empresa_info = None
-        state_key = f"user_{email_clean.replace('@', '_').replace('.', '_')}"
+        state_key = state_key_pessoal(email_clean)
 
         if papel == "gestor":
             if not nome_empresa.strip():
