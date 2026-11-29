@@ -1,7 +1,7 @@
 import streamlit as st
 from servicos_externos import get_supabase, save_state
 from auth_manager import listar_pilotos_empresa
-from equipe import desvincular_piloto, soltar_motos
+from equipe import remover_piloto, soltar_motos
 from turnos import listar_turnos_abertos
 
 
@@ -16,7 +16,7 @@ def _cb_cancelar(pid):
 def _cb_confirmar(user_key, empresa_id, piloto):
     sb = get_supabase()
     st.session_state.pop(f"rm_{piloto['id']}", None)
-    linha, erro = desvincular_piloto(sb, empresa_id, piloto["id"])
+    linha, erro = remover_piloto(sb, empresa_id, piloto["id"])
     if erro:
         st.session_state["_equipe_msg"] = ("erro", erro)
         return
@@ -47,8 +47,9 @@ def render_equipe_gestor(empresa_info, db, user_key):
             )
             if st.session_state.get(f"rm_{p['id']}"):
                 st.warning(
-                    f"Remover **{p['nome']}**? Ele perde o acesso à empresa e vira uma conta de autônomo com dados "
-                    "próprios (vazios). Os turnos que ele lançou continuam no histórico da empresa e as motos dele ficam sem responsável."
+                    f"Remover **{p['nome']}**? A conta dele será **excluída** e ele perde o acesso na hora. "
+                    "Os turnos que ele lançou continuam no histórico da empresa e as motos dele ficam sem responsável. "
+                    "Para voltar a usar o app, ele precisa criar uma conta nova (como piloto, com um convite novo)."
                 )
                 c1, c2 = st.columns(2)
                 c1.button("Sim, remover", key=f"rmok_{p['id']}", type="primary", use_container_width=True,

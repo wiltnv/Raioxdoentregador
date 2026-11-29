@@ -1,15 +1,16 @@
-"""Equipe da empresa: desvincular piloto e checar se o acesso continua valendo (sem Streamlit)."""
+"""Equipe da empresa: remover piloto e checar se o acesso continua valendo (sem Streamlit)."""
 
 
 def state_key_pessoal(email):
     return f"user_{email.strip().lower().replace('@', '_').replace('.', '_')}"
 
 
-def desvincular_piloto(sb, empresa_id, profile_id):
-    """Tira o piloto da empresa. Retorna (linha_do_piloto, erro).
+def remover_piloto(sb, empresa_id, profile_id):
+    """Exclui a conta do piloto. Retorna (linha_do_piloto, erro).
 
-    Regra: ele perde o acesso aos dados da empresa e vira uma conta de autônomo com dados próprios
-    (vazios). Os turnos que lançou continuam no histórico da empresa. Só age em piloto DESTA empresa.
+    Regra: sem acesso e sem conta ativa. Se ele quiser voltar a usar o app, cria uma conta nova
+    (o e-mail fica livre; como piloto, precisa de um convite novo). Os turnos que ele lançou ficam
+    no histórico da empresa com o nome e o e-mail da época. Só age em piloto DESTA empresa.
     """
     try:
         res = (sb.table("profiles").select("id, email, nome")
@@ -17,13 +18,10 @@ def desvincular_piloto(sb, empresa_id, profile_id):
         linha = next(iter(res.data or []), None)
         if not linha:
             return None, "Piloto não encontrado nesta empresa."
-        sb.table("profiles").update({
-            "empresa_id": None,
-            "papel": "autonomo",
-            "state_key": state_key_pessoal(linha["email"]),
-        }).eq("id", profile_id).eq("empresa_id", empresa_id).execute()
         # turno que ficou aberto deixa de contar como "em turno agora"
         sb.table("turnos_abertos").delete().eq("profile_id", profile_id).is_("encerrado_em", "null").execute()
+        (sb.table("profiles").delete()
+         .eq("id", profile_id).eq("empresa_id", empresa_id).eq("papel", "piloto").execute())
         return linha, None
     except Exception as e:
         return None, f"Não consegui remover o piloto: {e}"

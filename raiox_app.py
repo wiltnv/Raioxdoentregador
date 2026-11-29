@@ -56,7 +56,7 @@ if papel == "piloto":
     if _sb and not acesso_vigente(_sb, perfil):
         st.session_state.pop("perfil_logado", None)
         st.session_state.pop("db", None)
-        st.warning("Seu acesso a esta empresa foi encerrado pelo gestor. Atualize a página e entre de novo para usar como autônomo.")
+        st.warning("Seu acesso a esta empresa foi encerrado pelo gestor e a conta foi excluída. Se quiser continuar usando o app, crie uma conta nova.")
         st.stop()
 
 if st.secrets.get("APP_ENV", "prod") == "staging":

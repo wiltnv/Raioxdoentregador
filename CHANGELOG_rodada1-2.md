@@ -85,9 +85,9 @@
 
 ## Rodada 7: remover piloto da empresa
 - Gestor: "🧑‍🤝‍🧑 Equipe" lista os pilotos (moto atribuída, "em turno agora") com "Remover da empresa" + confirmação.
-- Regra: o piloto perde o acesso aos dados da empresa e vira conta de autônomo com dados próprios (vazios).
-  Os turnos que ele lançou ficam no histórico da empresa; as motos dele ficam sem responsável; turno aberto é descartado.
+- Regra: a conta do piloto é EXCLUÍDA (sem conta ativa e sem acesso). O e-mail fica livre: para voltar, ele cria uma
+  conta nova (como piloto, com convite novo). Os turnos que ele lançou ficam no histórico da empresa com o nome e o
+  e-mail da época; as motos dele ficam sem responsável; turno aberto é descartado.
 - Quem está com a página aberta perde o acesso na próxima ação (o app confere o vínculo a cada atualização).
 - A remoção só atua em pilotos da própria empresa do gestor e nunca em gestor.
-- Limitação conhecida: uma conta removida não consegue entrar de novo numa empresa com convite (convite é só para cadastro novo).
 - Novos: `equipe.py`, `ui_equipe.py`, `tests/test_equipe.py`.

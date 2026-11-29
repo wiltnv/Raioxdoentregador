@@ -81,42 +81,48 @@ class FakeSB:
         return next(r for r in self.tabelas["profiles"] if r["id"] == pid)
 
 
-class TestDesvincular(unittest.TestCase):
+class TestRemover(unittest.TestCase):
     def setUp(self):
         self.sb = FakeSB()
+
+    def ids_perfis(self):
+        return [p["id"] for p in self.sb.tabelas["profiles"]]
 
     def test_state_key_pessoal_igual_ao_do_cadastro(self):
         self.assertEqual(E.state_key_pessoal(" Fulano@Gmail.com "), "user_fulano_gmail_com")
 
-    def test_remove_piloto_da_empresa(self):
-        linha, erro = E.desvincular_piloto(self.sb, "emp1", "p1")
+    def test_remove_e_exclui_a_conta(self):
+        linha, erro = E.remover_piloto(self.sb, "emp1", "p1")
         self.assertIsNone(erro)
         self.assertEqual(linha["nome"], "Zezinho")
-        p = self.sb.perfil("p1")
-        self.assertEqual((p["empresa_id"], p["papel"], p["state_key"]), (None, "autonomo", "user_zezinho_gmail_com"))
+        self.assertEqual(self.ids_perfis(), ["g1", "p2"])
+
+    def test_email_fica_livre_para_novo_cadastro(self):
+        E.remover_piloto(self.sb, "emp1", "p1")
+        self.assertFalse(any(p["email"].lower() == "zezinho@gmail.com" for p in self.sb.tabelas["profiles"]))
 
     def test_turno_aberto_do_piloto_some(self):
-        E.desvincular_piloto(self.sb, "emp1", "p1")
-        ids = [t["id"] for t in self.sb.tabelas["turnos_abertos"]]
-        self.assertEqual(ids, ["t2"])  # o de outro piloto continua
+        E.remover_piloto(self.sb, "emp1", "p1")
+        self.assertEqual([t["id"] for t in self.sb.tabelas["turnos_abertos"]], ["t2"])  # o de outro piloto continua
 
     def test_nao_mexe_em_piloto_de_outra_empresa(self):
-        linha, erro = E.desvincular_piloto(self.sb, "emp1", "p2")
+        linha, erro = E.remover_piloto(self.sb, "emp1", "p2")
         self.assertIsNone(linha)
         self.assertIn("não encontrado", erro)
-        self.assertEqual(self.sb.perfil("p2")["empresa_id"], "emp2")
+        self.assertIn("p2", self.ids_perfis())
         self.assertEqual(len(self.sb.tabelas["turnos_abertos"]), 2)
 
     def test_nao_remove_gestor(self):
-        linha, erro = E.desvincular_piloto(self.sb, "emp1", "g1")
+        linha, erro = E.remover_piloto(self.sb, "emp1", "g1")
         self.assertIsNone(linha)
-        self.assertEqual(self.sb.perfil("g1")["papel"], "gestor")
+        self.assertIn("g1", self.ids_perfis())
 
-    def test_falha_de_rede_devolve_erro(self):
+    def test_falha_de_rede_devolve_erro_e_nao_apaga(self):
         self.sb.falhar = True
-        linha, erro = E.desvincular_piloto(self.sb, "emp1", "p1")
+        linha, erro = E.remover_piloto(self.sb, "emp1", "p1")
         self.assertIsNone(linha)
         self.assertIn("Não consegui", erro)
+        self.assertIn("p1", self.ids_perfis())
 
 
 class TestSoltarMotos(unittest.TestCase):
@@ -135,7 +141,7 @@ class TestAcessoVigente(unittest.TestCase):
         self.assertTrue(E.acesso_vigente(self.sb, self.perfil))
 
     def test_depois_de_removido_perde_o_acesso(self):
-        E.desvincular_piloto(self.sb, "emp1", "p1")
+        E.remover_piloto(self.sb, "emp1", "p1")
         self.assertFalse(E.acesso_vigente(self.sb, self.perfil))
 
     def test_perfil_inexistente(self):
