@@ -3,15 +3,15 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from calculos_moto import calc_custos_moto, DATA_INICIO_CICLO
+from calculos_moto import calc_custos_moto
+from ui_periodo import seletor_periodo
 from origens import origens_do_turno
 from turnos import FUSO
 from relatorio import (
-    intervalo_periodo, filtrar_turnos, resumo, agrupar, agrupar_por_cliente, destaques,
+    filtrar_turnos, resumo, agrupar, agrupar_por_cliente, destaques,
     linhas_detalhe, criar_chave_piloto, rotulo_piloto,
 )
 
-PERIODOS = ["Este mês", "Últimos 7 dias", "Mês passado", "Ciclo atual", "Todos", "Personalizado"]
 COLUNAS = {
     "grupo": "Grupo", "turnos": "Turnos", "km": "Km", "bruto": "Bruto (R$)", "gastos": "Gastos (R$)",
     "despesa": "Despesa (R$)", "liquido": "Líquido (R$)", "ganho_km": "Ganho/km (R$)", "custo_km": "Custo/km moto (R$)",
@@ -54,15 +54,7 @@ def render_relatorio_gerencial(db, motos_dict, moto_ativa):
     chave_p = criar_chave_piloto(turnos)
 
     # ---------- filtros ----------
-    periodo = st.selectbox("Período", PERIODOS, index=0, key="rel_periodo")
-    if periodo == "Personalizado":
-        faixa = st.date_input("De / até", value=(hoje - timedelta(days=30), hoje), key="rel_datas")
-        if not (isinstance(faixa, (tuple, list)) and len(faixa) == 2):
-            st.info("Escolha também a data final.")
-            return
-        data_ini, data_fim = str(faixa[0]), str(faixa[1])
-    else:
-        data_ini, data_fim = intervalo_periodo(periodo, hoje, DATA_INICIO_CICLO)
+    data_ini, data_fim = seletor_periodo("rel")
 
     pilotos_op, clientes_op = {}, {}
     for t in turnos:

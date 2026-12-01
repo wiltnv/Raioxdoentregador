@@ -1,5 +1,5 @@
 import streamlit as st
-from calculos_moto import PISO_CLT_MENSAL, META_CLT_DIARIA, calc_custos_moto
+from calculos_moto import PISO_CLT_MENSAL, META_CLT_DIARIA, custos_do_turno
 
 def render_aba_clt(db, motos_dict, moto_ativa):
     st.subheader("Comparativo Real vs. Piso CLT (+30% Periculosidade)")
@@ -8,8 +8,7 @@ def render_aba_clt(db, motos_dict, moto_ativa):
 
     custo_total_periodo = 0.0
     for t in db["turnos"]:
-        m_ref = motos_dict.get(t.get("moto_id"), moto_ativa)
-        _, _, c_km_ref = calc_custos_moto(m_ref)
+        _, _, c_km_ref = custos_do_turno(t, motos_dict, moto_ativa)
         custo_total_periodo += (t["km"] * c_km_ref) + t.get("extras", 0.0)
 
     liquido_total_clt = bruto_total_clt - custo_total_periodo

@@ -5,7 +5,8 @@ import urllib.parse
 from datetime import date, datetime
 from catalogo_motos import CATALOGO_MOTOS, criar_moto_do_catalogo
 from origens import campos_de_ganho
-from calculos_moto import DATA_INICIO_CICLO, PISO_CLT_MENSAL, META_CLT_DIARIA, migrate_data, calc_custos_moto
+from calculos_moto import PISO_CLT_MENSAL, META_CLT_DIARIA, migrate_data, calc_custos_moto, congelar_custos, custos_do_turno
+from manutencao import registrar_troca
 from servicos_externos import (
     get_supabase, load_state, save_state, buscar_enderecos_online, calcular_rota_osrm, interpretar_audio_gemini,
     carregar_config_precos, salvar_config_precos, obter_moto_ativa_id, definir_moto_ativa,
@@ -17,6 +18,7 @@ from ui_equipe import render_equipe_gestor
 from equipe import acesso_vigente
 from ui_origens import render_origens, render_gerenciar_locais, limpar_prefixo
 from ui_relatorio import render_relatorio_gerencial
+from ui_periodo import seletor_periodo
 from turnos import formatar_duracao
 
 try:
@@ -213,7 +215,7 @@ with st.expander("🎙️ Lançar por Voz (IA Gemini — Gasolina, Turno ou Manu
                             "km_ini": int(moto_ativa["hodometro"]), "km_fim": int(v_km_fim), "km": dist_v,
                             "ganho_app": float(v_app), "estabelecimento": voz_res.get("estabelecimento") or "Via Voz",
                             "ganho_estab": float(v_est), "bruto": float(v_app + v_est),
-                            "extras": 0.0, "custo_km": round(custo_total_km, 4)
+                            "extras": 0.0, **congelar_custos(moto_ativa)
                         })
                         moto_ativa["hodometro"] = int(v_km_fim)
                         save_state(user_key, db)
@@ -234,6 +236,7 @@ with st.expander("🎙️ Lançar por Voz (IA Gemini — Gasolina, Turno ou Manu
                         "oficina": v_ofic.strip() or "Não informada", "valor_peca": float(v_tot_m),
                         "valor_total": float(v_tot_m), "obs": f"[{nome_usuario}] {voz_res.get('resumo') or 'Via voz'}"
                     })
+                    registrar_troca(moto_ativa, v_comp, int(v_odo_m), float(v_tot_m), atualizar_custo=(papel != "piloto"))
                     if int(v_odo_m) > int(moto_ativa["hodometro"]):
                         moto_ativa["hodometro"] = int(v_odo_m)
                     save_state(user_key, db)
@@ -258,16 +261,17 @@ else:
 with tab_hoje:
     if papel == "piloto":
         filtro_visao = "Apenas Moto Ativa"
-        filtro_periodo = st.radio("Período:", [f"Ciclo Atual (Desde {DATA_INICIO_CICLO})", "Todos os Registros"], horizontal=True)
+        data_ini, data_fim = seletor_periodo("hoje")
     else:
         col_f1, col_f2 = st.columns(2)
         filtro_visao = col_f1.radio("Moto:", ["Apenas Moto Ativa", "Todas as Motos"], horizontal=True)
-        filtro_periodo = col_f2.radio("Período:", [f"Ciclo Atual (Desde {DATA_INICIO_CICLO})", "Todos os Registros"], horizontal=True)
+        data_ini, data_fim = seletor_periodo("hoje", col_f2)
 
     turnos_filtrados = [
         t for t in db["turnos"]
         if (filtro_visao == "Todas as Motos" or t.get("moto_id") == moto_ativa["id"])
-        and (filtro_periodo == "Todos os Registros" or t["data"] >= DATA_INICIO_CICLO)
+        and (data_ini is None or t["data"] >= data_ini)
+        and (data_fim is None or t["data"] <= data_fim)
         and (papel != "piloto" or (t.get("piloto_email") == email_usuario if t.get("piloto_email") else t.get("piloto") == nome_usuario))
     ]
 
@@ -278,8 +282,7 @@ with tab_hoje:
     total_gas = 0.0
     total_reserva = 0.0
     for t in turnos_filtrados:
-        m_ref = motos_dict.get(t.get("moto_id"), moto_ativa)
-        g_km, r_km, _ = calc_custos_moto(m_ref)
+        g_km, r_km, _ = custos_do_turno(t, motos_dict, moto_ativa)
         total_gas += t["km"] * g_km
         total_reserva += t["km"] * r_km
 
@@ -307,7 +310,7 @@ with tab_hoje:
         turnos_dur = [t for t in turnos_filtrados if (t.get("duracao_min") or 0) >= 10]
         if turnos_dur:
             liq_dur = sum(
-                t["bruto"] - t["km"] * calc_custos_moto(motos_dict.get(t.get("moto_id"), moto_ativa))[2] - t.get("extras", 0.0)
+                t["bruto"] - t["km"] * custos_do_turno(t, motos_dict, moto_ativa)[2] - t.get("extras", 0.0)
                 for t in turnos_dur
             )
             horas_dur = sum(t["duracao_min"] for t in turnos_dur) / 60.0
@@ -338,7 +341,7 @@ with tab_hoje:
                 registro = {
                     "data": str(data_turno), "moto_id": moto_ativa["id"], "piloto": nome_usuario, "piloto_email": email_usuario,
                     "km_ini": km_ini, "km_fim": km_fim, "km": dist,
-                    "extras": gastos_extras, "custo_km": round(custo_total_km, 4),
+                    "extras": gastos_extras, **congelar_custos(moto_ativa),
                     "observacao": obs_turno.strip(),
                 }
                 registro.update(campos_de_ganho(ganho_app, origens))
@@ -358,7 +361,7 @@ with tab_hoje:
         rows = []
         for t in turnos_filtrados:
             m_ref = motos_dict.get(t.get("moto_id"), moto_ativa)
-            _, _, c_km_ref = calc_custos_moto(m_ref)
+            _, _, c_km_ref = custos_do_turno(t, motos_dict, moto_ativa)
             liq = t["bruto"] - (t["km"] * c_km_ref) - t.get("extras", 0.0)
             row_item = {
                 "Data": t["data"], "Moto": m_ref["apelido"], "Origem": t["estabelecimento"],
@@ -497,8 +500,9 @@ with tab_sim:
             valor_km_cobrar = col_o2.number_input("Cobrar por Km (R$)", min_value=0.5, value=float(cfg_emp.get("valor_km_cobrar", 2.0)), step=0.25, key="orc_val_km")
             taxa_minima = col_o3.number_input("Taxa Mínima (R$)", min_value=0.0, value=float(cfg_emp.get("taxa_minima", 8.0)), step=1.0, key="orc_taxa_min")
 
-            if papel == "gestor" and (valor_km_cobrar != cfg_emp.get("valor_km_cobrar") or taxa_minima != cfg_emp.get("taxa_minima")):
-                if st.button("💾 Salvar Tabela de Preços Padrão para Toda a Frota", use_container_width=True):
+            if papel in ("gestor", "autonomo") and (valor_km_cobrar != cfg_emp.get("valor_km_cobrar") or taxa_minima != cfg_emp.get("taxa_minima")):
+                rotulo_precos = "💾 Salvar Tabela de Preços Padrão para Toda a Frota" if usa_precos_empresa else "💾 Salvar meus preços"
+                if st.button(rotulo_precos, use_container_width=True):
                     if usa_precos_empresa:
                         gravou = salvar_config_precos(empresa_info.get("id"), valor_km_cobrar, taxa_minima)
                     else:
@@ -506,7 +510,7 @@ with tab_sim:
                         cfg_emp["taxa_minima"] = float(taxa_minima)
                         gravou = save_state(user_key, db)
                     if gravou:
-                        st.success("Tabela atualizada para todos os pilotos da empresa!")
+                        st.success("Tabela atualizada para todos os pilotos da empresa!" if usa_precos_empresa else "Preços salvos! Ficam gravados na sua conta.")
                         st.rerun()
 
         cobrar_desloc = st.checkbox("Incluir km de deslocamento até retirada no preço ao cliente", value=False, key="orc_chk_desl")

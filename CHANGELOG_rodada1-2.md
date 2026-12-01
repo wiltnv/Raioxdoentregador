@@ -97,3 +97,26 @@
 - "Moto mais cara por km" comparava a despesa com os gastos extras do dia (ex.: R$ 15 num turno de 30 km). Agora compara só o custo da moto
   (combustível, peças e fixos), exige 50 km por moto e 5% de diferença. Tabelas com colunas Gastos e Custo/km moto.
 - "Melhor líquido por hora" só aparece com 2 ou mais pilotos com dados.
+
+## Base limpa para contas novas
+- Conta nova começa com uma moto genérica do catálogo (Honda CG 160, "Minha Moto", 0 km), sem turnos, manutenções, abastecimentos ou locais.
+  Antes herdava a Bros pessoal do autor (seguro, licenciamento, km das peças e histórico de oficina).
+- Removido do código o histórico pessoal de manutenção (`MANUTENCOES_RETROATIVAS`); modelos do catálogo não carregam mais quilometragem de ninguém.
+- `.devcontainer/devcontainer.json` aponta para `raiox_app.py` (antes `Teste1_App_Moto.py`).
+- Novos: `tests/test_base_limpa.py`.
+
+## Onda A (preparação da primeira versão da main)
+- Custos congelados: cada turno guarda a gasolina/km, a reserva/km (peças e fixos) e o total da época do lançamento.
+  Mudar preço da gasolina, custo de peça, seguro ou km anual NÃO altera turnos já lançados (histórico, Caixinha,
+  Termômetro CLT e relatório do gestor leem o valor gravado). Turnos antigos sem o registro são fixados uma vez
+  na primeira abertura; os que já tinham `custo_km` mantêm esse valor e ganham a divisão gasolina/reserva.
+- `ultima_troca` unificado: catálogo, criação de moto e migração usam o mesmo campo da tela da Garagem
+  (o formato antigo `ultima_km` é convertido). Moto criada com km alto não aparece mais com todas as peças vencidas.
+- Manutenção (Garagem e voz) atualiza a última troca da peça sem nunca voltar atrás; o custo-base só muda se for a troca
+  mais recente e não for piloto. A voz agora também atualiza a peça (antes só gravava o registro).
+- Sem data fixa de ciclo: seletor de período (Este mês, Últimos 7 dias, Mês passado, Todos, Personalizado) no
+  "Meu Turno" e na visão gerencial.
+- Orçamento: o autônomo agora grava os últimos preços (km e taxa mínima). Na empresa só o gestor altera.
+- Padrões pessoais antigos removidos do formato muito antigo ("moto" no singular).
+- Novos: `manutencao.py`, `ui_periodo.py`, `tests/test_custos_congelados.py`, `tests/test_manutencao.py`.
+- Script da produção separado: `producao_parte5_seus_dados.sql` (seus dados, já com o custo da época).

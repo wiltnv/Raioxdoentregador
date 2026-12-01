@@ -54,12 +54,6 @@ def load_state(user_key):
             st.session_state[_k_ver(user_key)] = primeiro.get("version") or 1
         else:
             estado = get_default_data()
-            moto_inicial = next(iter(estado["motos"]))
-            moto_inicial["apelido"] = "Moto Principal"
-            moto_inicial["hodometro"] = 0
-            estado["turnos"] = []
-            estado["abastecimentos"] = []
-            estado["manutencoes"] = []
             st.session_state[_k_ver(user_key)] = None  # primeira gravação cria a linha
         st.session_state[_k_base(user_key)] = copy.deepcopy(estado)
         return estado, True

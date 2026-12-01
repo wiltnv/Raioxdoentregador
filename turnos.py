@@ -71,7 +71,7 @@ def validar_encerramento(km_ini, km_fim):
 
 
 def montar_turno(aberto, km_fim, ganho_app, origens, extras, observacao,
-                 nome, email, custo_km, fim_utc):
+                 nome, email, custo_km, fim_utc, custos=None):
     """Monta o registro de turno no mesmo formato do fechamento manual, com campos de tempo."""
     km_ini = int(aberto["hodometro_ini"])
     km_fim = int(km_fim)
@@ -93,6 +93,8 @@ def montar_turno(aberto, km_fim, ganho_app, origens, extras, observacao,
         "km_particular_antes": km_particular(km_ini, aberto.get("hodometro_anterior")),
     }
     registro.update(campos_de_ganho(ganho_app, origens))
+    if custos:  # custo da época (gasolina e reserva por km), congelado no lançamento
+        registro.update(custos)
     return registro
 
 

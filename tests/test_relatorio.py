@@ -31,14 +31,13 @@ class TestPeriodo(unittest.TestCase):
     HOJE = date(2026, 11, 28)
 
     def test_intervalos(self):
-        self.assertEqual(R.intervalo_periodo("Este mês", self.HOJE, "2026-11-21"), ("2026-11-01", "2026-11-28"))
-        self.assertEqual(R.intervalo_periodo("Últimos 7 dias", self.HOJE, "x"), ("2026-11-22", "2026-11-28"))
-        self.assertEqual(R.intervalo_periodo("Mês passado", self.HOJE, "x"), ("2026-10-01", "2026-10-31"))
-        self.assertEqual(R.intervalo_periodo("Ciclo atual", self.HOJE, "2026-11-21"), ("2026-11-21", None))
-        self.assertEqual(R.intervalo_periodo("Todos", self.HOJE, "x"), (None, None))
+        self.assertEqual(R.intervalo_periodo("Este mês", self.HOJE), ("2026-11-01", "2026-11-28"))
+        self.assertEqual(R.intervalo_periodo("Últimos 7 dias", self.HOJE), ("2026-11-22", "2026-11-28"))
+        self.assertEqual(R.intervalo_periodo("Mês passado", self.HOJE), ("2026-10-01", "2026-10-31"))
+        self.assertEqual(R.intervalo_periodo("Todos", self.HOJE), (None, None))
 
     def test_mes_passado_em_janeiro(self):
-        self.assertEqual(R.intervalo_periodo("Mês passado", date(2027, 1, 15), "x"), ("2026-12-01", "2026-12-31"))
+        self.assertEqual(R.intervalo_periodo("Mês passado", date(2027, 1, 15)), ("2026-12-01", "2026-12-31"))
 
 
 class TestCustos(unittest.TestCase):

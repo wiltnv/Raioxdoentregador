@@ -4,6 +4,7 @@ from datetime import date
 from catalogo_motos import CATALOGO_MOTOS, criar_moto_do_catalogo
 import uuid
 from servicos_externos import save_state, definir_moto_ativa
+from manutencao import registrar_troca
 
 def render_aba_garagem(db, user_key, moto_ativa, custo_gas_km, custo_reserva_km, papel="autonomo", empresa_info=None):
     if papel == "piloto":
@@ -134,11 +135,7 @@ def render_aba_garagem(db, user_key, moto_ativa, custo_gas_km, custo_reserva_km,
                     "valor_peca": float(val_peca_mn), "valor_total": float(total_mn), "obs": obs_mn
                 })
                 if resetar_ciclo:
-                    for p in moto_ativa["pecas"]:
-                        if p.get("nome") == comp_mn:
-                            p["ultima_troca"] = int(odo_mn)
-                            if total_mn > 0 and papel != "piloto":
-                                p["custo"] = float(total_mn)
+                    registrar_troca(moto_ativa, comp_mn, odo_mn, total_mn, atualizar_custo=(papel != "piloto"))
                 if odo_mn > int(moto_ativa.get("hodometro", 0)):
                     moto_ativa["hodometro"] = int(odo_mn)
                 save_state(user_key, db)

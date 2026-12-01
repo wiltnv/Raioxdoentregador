@@ -9,8 +9,11 @@ DIFERENCA_MINIMA_MOTOS = 1.05  # só aponta a moto mais cara se custar 5% a mais
 
 
 # ---------- período ----------
-def intervalo_periodo(opcao, hoje, data_inicio_ciclo):
-    """Retorna (data_ini, data_fim) como 'AAAA-MM-DD' ou None para aberto."""
+PERIODOS = ["Este mês", "Últimos 7 dias", "Mês passado", "Todos", "Personalizado"]
+
+
+def intervalo_periodo(opcao, hoje):
+    """Retorna (data_ini, data_fim) como 'AAAA-MM-DD' ou None para aberto. 'Personalizado' é tratado pela tela."""
     if opcao == "Últimos 7 dias":
         return (hoje - timedelta(days=6)).isoformat(), hoje.isoformat()
     if opcao == "Este mês":
@@ -18,8 +21,6 @@ def intervalo_periodo(opcao, hoje, data_inicio_ciclo):
     if opcao == "Mês passado":
         fim = hoje.replace(day=1) - timedelta(days=1)
         return fim.replace(day=1).isoformat(), fim.isoformat()
-    if opcao == "Ciclo atual":
-        return data_inicio_ciclo, None
     return None, None
 
 
@@ -55,9 +56,16 @@ def rotulo_piloto(t):
     return t.get("piloto") or "Sem piloto"
 
 
+def _custo_km_do_turno(t, custos_km, custo_padrao):
+    """Custo por km da ÉPOCA do lançamento. Só usa o da moto atual se o turno não tiver o registro."""
+    if t.get("custo_km") is not None:
+        return float(t["custo_km"])
+    return custos_km.get(t.get("moto_id"), custo_padrao)
+
+
 def despesa_turno(t, custos_km, custo_padrao=0.0):
-    """Custo dos km (pelo custo real por km da moto) + gastos extras do dia."""
-    return t["km"] * custos_km.get(t.get("moto_id"), custo_padrao) + t.get("extras", 0.0)
+    """Custo dos km (pelo custo por km gravado no turno) + gastos extras do dia."""
+    return t["km"] * _custo_km_do_turno(t, custos_km, custo_padrao) + t.get("extras", 0.0)
 
 
 def liquido_turno(t, custos_km, custo_padrao=0.0):
@@ -114,7 +122,7 @@ def _novo():
 
 def _componentes(t, custos_km, custo_padrao):
     """(custo dos km pela moto, gastos extras do dia)."""
-    return t["km"] * custos_km.get(t.get("moto_id"), custo_padrao), t.get("extras", 0.0)
+    return t["km"] * _custo_km_do_turno(t, custos_km, custo_padrao), t.get("extras", 0.0)
 
 
 def _somar(acum, t, custos_km, custo_padrao):

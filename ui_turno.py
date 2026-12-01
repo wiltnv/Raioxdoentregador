@@ -1,6 +1,6 @@
 import streamlit as st
 from servicos_externos import get_supabase, save_state
-from calculos_moto import calc_custos_moto
+from calculos_moto import congelar_custos
 from ui_origens import render_origens, limpar_prefixo
 from turnos import (
     FUSO, LIMITE_ALERTA_HORAS, agora_utc, parse_iso, duracao_minutos, formatar_duracao,
@@ -61,9 +61,9 @@ def _bloco_encerrar(sb, aberto, db, user_key, papel, motos_dict, nome_usuario, e
                 if not fechar_turno_aberto(sb, aberto["id"], agora):
                     st.warning("Este turno já foi encerrado em outra tela. Atualize a página.")
                 else:
-                    _, _, custo_total_km = calc_custos_moto(moto_t)
+                    custos = congelar_custos(moto_t)
                     registro = montar_turno(aberto, km_fim, ganho_app, origens, extras, obs,
-                                            nome_usuario, email_usuario, custo_total_km, agora)
+                                            nome_usuario, email_usuario, custos["custo_km"], agora, custos)
                     db["turnos"].append(registro)
                     if int(km_fim) > int(moto_t["hodometro"]):
                         moto_t["hodometro"] = int(km_fim)

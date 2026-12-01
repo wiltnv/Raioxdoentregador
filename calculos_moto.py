@@ -1,51 +1,21 @@
 import json
-from catalogo_motos import CATALOGO_MOTOS, MANUTENCOES_RETROATIVAS
+from catalogo_motos import CATALOGO_MOTOS, criar_moto_do_catalogo
 
-DATA_INICIO_CICLO = "2026-11-21"
 PISO_CLT_MENSAL = 3254.46
 META_CLT_DIARIA = PISO_CLT_MENSAL / 26.0
 
+MODELO_INICIAL = "Honda CG 160 (Titan / Fan / Start)"
+
+
 def get_default_data():
-    base = CATALOGO_MOTOS["Honda NXR 150 Bros ESD 2008 (Carburada)"]
+    """Conta nova: base limpa, com uma moto genérica do catálogo (sem dado pessoal de ninguém)."""
     return {
         "moto_ativa_id": "moto_1",
-        "motos": [
-            {
-                "id": "moto_1",
-                "apelido": "Bros 150 ESD 2008",
-                "modelo": "Honda NXR 150 Bros ESD 2008 (Carburada)",
-                "tipo_posse": "propria",
-                "hodometro": 81185,
-                "preco_gasolina": base["preco_gasolina"],
-                "consumo_kml": base["consumo_kml"],
-                "seguro_anual": base["seguro_anual"],
-                "seguro_mensal": 0.0,
-                "licenciamento_anual": base["licenciamento_anual"],
-                "aluguel_semanal": 0.0,
-                "franquia_km_semanal": 0.0,
-                "km_excedente_valor": 0.0,
-                "projecao_anual_km": base["projecao_anual_km"],
-                "pecas": [dict(p) for p in base["pecas"]]
-            }
-        ],
-        "turnos": [
-            {
-                "data": "2026-11-21",
-                "moto_id": "moto_1",
-                "km_ini": 81011,
-                "km_fim": 81185,
-                "km": 174,
-                "ganho_app": 0.0,
-                "estabelecimento": "Sta. Efigênia / Golden",
-                "ganho_estab": 348.0,
-                "bruto": 348.0,
-                "extras": 0.0,
-                "custo_km": 0.3266
-            }
-        ],
-        "manutencoes": [dict(m) for m in MANUTENCOES_RETROATIVAS],
+        "motos": [criar_moto_do_catalogo("moto_1", "Minha Moto", MODELO_INICIAL, 0)],
+        "turnos": [],
+        "manutencoes": [],
         "abastecimentos": [],
-        "locais": []
+        "locais": [],
     }
 
 def migrate_data(raw):
@@ -66,12 +36,12 @@ def migrate_data(raw):
                 "id": "moto_1",
                 "apelido": m_old.get("modelo", "Moto Principal"),
                 "modelo": m_old.get("modelo", "Honda NXR 150 Bros ESD 2008 (Carburada)"),
-                "hodometro": int(m_old.get("hodometro", 81185)),
+                "hodometro": int(m_old.get("hodometro", 0)),
                 "preco_gasolina": float(m_old.get("preco_gasolina", 5.99)),
                 "consumo_kml": float(m_old.get("consumo_kml", 29.0)),
-                "seguro_anual": float(m_old.get("seguro_anual", 984.08)),
+                "seguro_anual": float(m_old.get("seguro_anual", 900.0)),
                 "licenciamento_anual": float(m_old.get("licenciamento_anual", 174.08)),
-                "projecao_anual_km": float(m_old.get("projecao_anual_km", 37286.64)),
+                "projecao_anual_km": float(m_old.get("projecao_anual_km", 36000.0)),
                 "pecas": raw.get("pecas", default["motos"][0]["pecas"])
             }]
         else:
@@ -100,6 +70,11 @@ def migrate_data(raw):
             m.setdefault("km_excedente_valor", 0.0)
             m.setdefault("projecao_anual_km", 36000.0)
             m.setdefault("pecas", [])
+            for p in m["pecas"]:
+                if isinstance(p, dict):
+                    if "ultima_troca" not in p:
+                        p["ultima_troca"] = p.get("ultima_km", 0)
+                    p.pop("ultima_km", None)
             valid_motos.append(m)
 
     raw["motos"] = valid_motos if valid_motos else default["motos"]
@@ -116,9 +91,10 @@ def migrate_data(raw):
             t.setdefault("ganho_app", 0.0)
             t.setdefault("ganho_estab", 0.0)
             t.setdefault("extras", 0.0)
+            _completar_custos_do_turno(t, {m["id"]: m for m in raw["motos"]}.get(t["moto_id"]) or raw["motos"][0])
 
     if "manutencoes" not in raw or not isinstance(raw["manutencoes"], list):
-        raw["manutencoes"] = [dict(m) for m in MANUTENCOES_RETROATIVAS]
+        raw["manutencoes"] = []
 
     for m in raw["manutencoes"]:
         if isinstance(m, dict):
@@ -155,3 +131,33 @@ def calc_custos_moto(m):
     reserva_km = fixos_km + pecas_km
     total_km = gas_km + reserva_km
     return gas_km, reserva_km, total_km
+
+
+def congelar_custos(moto):
+    """Custo por km desta moto AGORA, para gravar no lançamento (não muda quando os preços mudarem depois)."""
+    g, r, _ = calc_custos_moto(moto)
+    return {"custo_gas_km": round(g, 4), "custo_reserva_km": round(r, 4), "custo_km": round(g + r, 4)}
+
+
+def _completar_custos_do_turno(t, moto):
+    """Turno antigo sem o custo da época: fixa agora, com o melhor dado disponível, uma única vez."""
+    if t.get("custo_km") is None:
+        t.update(congelar_custos(moto))
+        return
+    if t.get("custo_gas_km") is None or t.get("custo_reserva_km") is None:
+        total = float(t["custo_km"])
+        if t.get("custo_reserva_km") is not None:
+            reserva = float(t["custo_reserva_km"])
+        else:
+            g, r, _ = calc_custos_moto(moto)
+            reserva = total * (r / (g + r)) if (g + r) > 0 else 0.0
+        reserva = min(max(reserva, 0.0), total)
+        t["custo_reserva_km"] = round(reserva, 4)
+        t["custo_gas_km"] = round(total - reserva, 4)
+
+
+def custos_do_turno(t, motos_dict, moto_padrao):
+    """(gasolina/km, reserva/km, total/km) gravados no turno. Só recalcula se o turno não tiver o registro."""
+    if t.get("custo_km") is not None and t.get("custo_gas_km") is not None and t.get("custo_reserva_km") is not None:
+        return float(t["custo_gas_km"]), float(t["custo_reserva_km"]), float(t["custo_km"])
+    return calc_custos_moto(motos_dict.get(t.get("moto_id"), moto_padrao))
