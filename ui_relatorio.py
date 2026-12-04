@@ -39,18 +39,20 @@ def _selecao(rotulo, opcoes):
     return {inverso[m] for m in marcados}
 
 
-def render_relatorio_gerencial(db, motos_dict, moto_ativa):
-    st.subheader("📈 Fechamento Gestão")
+def render_relatorio_gerencial(db, motos_dict, moto_ativa, papel="gestor"):
+    eh_gestor = papel == "gestor"
+    varias_motos = len(motos_dict) > 1
+    st.subheader("📈 Fechamento Gestão" if eh_gestor else "📊 Meus números")
     turnos = db["turnos"]
     if not turnos:
-        st.info("Ainda não há turnos lançados. Quando os pilotos começarem a registrar, o comparativo aparece aqui.")
+        st.info("Ainda não há turnos lançados. Quando os pilotos começarem a registrar, o comparativo aparece aqui."
+                if eh_gestor else "Ainda não há turnos lançados. Assim que você registrar, os números aparecem aqui.")
         return
 
     custos_km = {mid: calc_custos_moto(m)[2] for mid, m in motos_dict.items()}
     custo_padrao = calc_custos_moto(moto_ativa)[2]
     nomes_motos = {mid: m["apelido"] for mid, m in motos_dict.items()}
     nomes_locais = {l["id"]: l["nome"] for l in db.get("locais", [])}
-    hoje = datetime.now(FUSO).date()
     chave_p = criar_chave_piloto(turnos)
 
     # ---------- filtros ----------
@@ -62,9 +64,9 @@ def render_relatorio_gerencial(db, motos_dict, moto_ativa):
         for o in origens_do_turno(t):
             k = o.get("local_id") or f"nome:{o['local']}"
             clientes_op[k] = nomes_locais.get(o.get("local_id"), o["local"])
-    with st.expander("🔎 Filtrar motos, pilotos e clientes", expanded=False):
-        sel_motos = _selecao("Motos", nomes_motos)
-        sel_pilotos = _selecao("Pilotos", pilotos_op)
+    with st.expander("🔎 Filtrar motos, pilotos e clientes" if eh_gestor else "🔎 Filtrar motos e clientes", expanded=False):
+        sel_motos = _selecao("Motos", nomes_motos) if varias_motos else None
+        sel_pilotos = _selecao("Pilotos", pilotos_op) if eh_gestor else None
         sel_clientes = _selecao("Clientes", clientes_op)
         st.caption("Filtrar por cliente mantém os turnos em que o cliente aparece.")
 
@@ -93,27 +95,30 @@ def render_relatorio_gerencial(db, motos_dict, moto_ativa):
 
     # ---------- quadros ----------
     por_moto = agrupar(filtrados, custos_km, lambda t: t.get("moto_id"), lambda t: nomes_motos.get(t.get("moto_id"), "Moto removida"), custo_padrao)
-    por_piloto = agrupar(filtrados, custos_km, chave_p, rotulo_piloto, custo_padrao)
+    por_piloto = agrupar(filtrados, custos_km, chave_p, rotulo_piloto, custo_padrao) if eh_gestor else []
     por_cliente = agrupar_por_cliente(filtrados, custos_km, nomes_locais, custo_padrao)
 
-    for tipo, texto in destaques(por_moto, por_piloto, por_cliente):
+    for tipo, texto in destaques(por_moto if varias_motos else [], por_piloto, por_cliente):
         (st.warning if tipo == "alerta" else st.info)(texto)
 
-    tab_m, tab_p, tab_c, tab_t = st.tabs(["🏍️ Motos", "🧑 Pilotos", "🏢 Clientes", "📋 Turnos"])
-    with tab_m:
-        st.dataframe(_df(por_moto, "Moto"), use_container_width=True, hide_index=True)
-        st.caption("Custo/km moto = combustível, peças e custos fixos. Despesa inclui também os gastos extras lançados nos turnos.")
-    with tab_p:
-        st.dataframe(_df(por_piloto, "Piloto"), use_container_width=True, hide_index=True)
-    with tab_c:
+    rotulos = (["🏍️ Motos"] if varias_motos else []) + (["🧑 Pilotos"] if eh_gestor else []) + ["🏢 Clientes", "📋 Turnos"]
+    abas = dict(zip(rotulos, st.tabs(rotulos)))
+    if "🏍️ Motos" in abas:
+        with abas["🏍️ Motos"]:
+            st.dataframe(_df(por_moto, "Moto"), use_container_width=True, hide_index=True)
+            st.caption("Custo/km moto = combustível, peças e custos fixos. Despesa inclui também os gastos extras lançados nos turnos.")
+    if "🧑 Pilotos" in abas:
+        with abas["🧑 Pilotos"]:
+            st.dataframe(_df(por_piloto, "Piloto"), use_container_width=True, hide_index=True)
+    with abas["🏢 Clientes"]:
         st.dataframe(_df(por_cliente, "Cliente"), use_container_width=True, hide_index=True)
         st.caption(
             "Km e despesa de cada turno são divididos entre as origens na proporção do valor de cada uma "
-            "(exato com uma origem só; estimativa com várias). “Apps” é o ganho de iFood/Bee. "
-            "“Outro” é o que o piloto não achou na lista: cadastre o cliente em 📍 Meus locais."
+            "(exato com uma origem só; estimativa com várias). “Apps” é o ganho de iFood/Bee."
+            + (" “Outro” é o que o piloto não achou na lista: cadastre o cliente em 📍 Meus locais." if eh_gestor else "")
         )
     detalhe = linhas_detalhe(filtrados, custos_km, nomes_motos, custo_padrao)
-    with tab_t:
+    with abas["📋 Turnos"]:
         st.dataframe(pd.DataFrame(detalhe).rename(columns={
             "data": "Data", "moto": "Moto", "piloto": "Piloto", "origem": "Origem", "km": "Km", "duracao_min": "Min",
             "bruto": "Bruto (R$)", "gastos": "Gastos (R$)", "despesa_total": "Despesa (R$)", "liquido": "Líquido (R$)",
@@ -122,11 +127,11 @@ def render_relatorio_gerencial(db, motos_dict, moto_ativa):
     # ---------- exportar ----------
     with st.expander("⬇️ Exportar para Excel (CSV)"):
         sufixo = f"{data_ini or 'inicio'}_{data_fim or 'hoje'}"
-        for chave, rotulo, linhas, grupo in (
-            ("motos", "Por moto", por_moto, "Moto"),
-            ("pilotos", "Por piloto", por_piloto, "Piloto"),
-            ("clientes", "Por cliente", por_cliente, "Cliente"),
-        ):
+        exportaveis = ((["motos"] if varias_motos else []) + (["pilotos"] if eh_gestor else []) + ["clientes"])
+        todos = {"motos": ("Por moto", por_moto, "Moto"), "pilotos": ("Por piloto", por_piloto, "Piloto"),
+                 "clientes": ("Por cliente", por_cliente, "Cliente")}
+        for chave in exportaveis:
+            rotulo, linhas, grupo = todos[chave]
             st.download_button(rotulo, _csv(_df(linhas, grupo, True)), file_name=f"raiox_{chave}_{sufixo}.csv",
                                mime="text/csv", key=f"dl_{chave}", use_container_width=True)
         st.download_button("Turnos (detalhe)", _csv(pd.DataFrame(detalhe)), file_name=f"raiox_turnos_{sufixo}.csv",

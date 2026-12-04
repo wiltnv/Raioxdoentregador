@@ -5,6 +5,11 @@ from catalogo_motos import CATALOGO_MOTOS, criar_moto_do_catalogo
 import uuid
 from servicos_externos import save_state, definir_moto_ativa
 from manutencao import registrar_troca
+from ui_edicao import render_edicao
+
+def _email_logado():
+    return (st.session_state.get("perfil_logado") or {}).get("email", "")
+
 
 def render_aba_garagem(db, user_key, moto_ativa, custo_gas_km, custo_reserva_km, papel="autonomo", empresa_info=None):
     if papel == "piloto":
@@ -109,6 +114,7 @@ def render_aba_garagem(db, user_key, moto_ativa, custo_gas_km, custo_reserva_km,
 
         if abast_moto:
             st.dataframe(pd.DataFrame(abast_moto)[["data", "hodometro", "litros", "valor_pago", "preco_litro", "posto"]], use_container_width=True, hide_index=True)
+        render_edicao(db, user_key, papel, {moto_ativa["id"]: moto_ativa}, _email_logado(), "abastecimentos")
     with sub_manut:
         st.subheader("Registrar Serviço / Troca de Peça")
         nomes_pecas = [p.get("nome", "") for p in moto_ativa["pecas"] if p.get("nome")]
@@ -147,6 +153,7 @@ def render_aba_garagem(db, user_key, moto_ativa, custo_gas_km, custo_reserva_km,
             st.subheader("Histórico de Oficina")
             colunas_of = ["data", "hodometro", "componente", "oficina", "obs"] if papel == "piloto" else ["data", "hodometro", "componente", "oficina", "valor_total", "obs"]
             st.dataframe(pd.DataFrame(manut_moto)[colunas_of], use_container_width=True, hide_index=True)
+        render_edicao(db, user_key, papel, {moto_ativa["id"]: moto_ativa}, _email_logado(), "manutencoes")
 
     if sub_config is not None:
         opcoes_pil = {"": "🔓 Livre (Qualquer Piloto da Frota)"}

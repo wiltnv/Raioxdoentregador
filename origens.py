@@ -93,10 +93,11 @@ def montar_origens(linhas):
         valor = float(valor or 0)
         if local is None or valor <= 0:
             continue
-        if local["id"] in por_id:
-            por_id[local["id"]]["valor"] = round(por_id[local["id"]]["valor"] + valor, 2)
+        chave = local["id"] or f"nome:{local['nome']}"       # turnos antigos não têm id: separa pelo nome
+        if chave in por_id:
+            por_id[chave]["valor"] = round(por_id[chave]["valor"] + valor, 2)
         else:
-            por_id[local["id"]] = {"local_id": local["id"], "local": local["nome"], "valor": round(valor, 2)}
+            por_id[chave] = {"local_id": local["id"], "local": local["nome"], "valor": round(valor, 2)}
     return list(por_id.values())
 
 
@@ -146,3 +147,25 @@ def origens_do_turno(turno):
         nome = str(turno.get("estabelecimento", "Outro")).replace("Apps + ", "").strip() or "Outro"
         lista.append({"local_id": None, "local": nome, "valor": float(turno["ganho_estab"])})
     return lista
+
+
+_PALAVRAS_APPS = ("ifood", "i food", "bee", "rappi", "uber", "99", "loggi", "lalamove", "mercado livre", "aplicativo", "apps", "app")
+
+
+def classificar_origem_voz(locais, texto):
+    """Interpreta o nome falado ('Golden Sushi', 'ifood'): ('apps'|'particular'|'local'|'nenhum', local_ou_None)."""
+    alvo = normalizar_nome(texto)
+    if not alvo:
+        return "nenhum", None
+    if alvo == "particular":
+        return "particular", None
+    exato = achar_local(locais, texto)
+    if exato is not None and exato.get("ativo", True):
+        return "local", exato
+    candidatos = [(difflib.SequenceMatcher(None, alvo, normalizar_nome(l["nome"])).ratio(), l) for l in locais_ativos(locais)]
+    candidatos = [c for c in candidatos if c[0] >= LIMITE_PARECIDO]
+    if len(candidatos) == 1 or (len(candidatos) > 1 and sorted(candidatos, key=lambda c: -c[0])[0][0] - sorted(candidatos, key=lambda c: -c[0])[1][0] >= 0.1):
+        return "local", sorted(candidatos, key=lambda c: -c[0])[0][1]
+    if any(p in alvo.split() or p in alvo for p in _PALAVRAS_APPS):
+        return "apps", None
+    return "nenhum", None

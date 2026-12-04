@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import json
+import hashlib
 import urllib.parse
 from datetime import date, datetime
 from catalogo_motos import CATALOGO_MOTOS, criar_moto_do_catalogo
@@ -11,7 +12,10 @@ from servicos_externos import (
     get_supabase, load_state, save_state, buscar_enderecos_online, calcular_rota_osrm, interpretar_audio_gemini,
     carregar_config_precos, salvar_config_precos, obter_moto_ativa_id, definir_moto_ativa,
 )
-from auth_manager import render_tela_login
+from auth_manager import render_tela_login, carregar_perfil_por_id
+from ui_sessao import processar_pendencias, tentar_restaurar, sair_da_conta
+from ui_edicao import render_edicao
+from origens import classificar_origem_voz, NOME_PARTICULAR
 from ui_turno import render_turno_em_andamento
 from ui_convites import render_convites_gestor
 from ui_equipe import render_equipe_gestor
@@ -37,7 +41,14 @@ APP_VERSION = "3.0-beta2"
 
 st.set_page_config(page_title="Raio-X do Entregador", page_icon="🏍️", layout="centered")
 
+processar_pendencias()
 if "perfil_logado" not in st.session_state:
+    _estado_sessao = tentar_restaurar(carregar_perfil_por_id)
+    if _estado_sessao == "pendente":
+        st.caption("Carregando…")
+        st.stop()
+    if _estado_sessao == "restaurado":
+        st.rerun()
     render_tela_login()
     st.stop()
 
@@ -56,8 +67,7 @@ email_usuario = perfil.get("email", "")
 if papel == "piloto":
     _sb = get_supabase()
     if _sb and not acesso_vigente(_sb, perfil):
-        st.session_state.pop("perfil_logado", None)
-        st.session_state.pop("db", None)
+        sair_da_conta()
         st.warning("Seu acesso a esta empresa foi encerrado pelo gestor e a conta foi excluída. Se quiser continuar usando o app, crie uma conta nova.")
         st.stop()
 
@@ -74,8 +84,7 @@ with st.sidebar:
         st.session_state.pop("db", None)
         st.rerun()
     if st.button("🚪 Sair / Trocar Conta", use_container_width=True):
-        st.session_state.pop("perfil_logado", None)
-        st.session_state.pop("db", None)
+        sair_da_conta()
         st.rerun()
 
 aviso_salvar = st.session_state.pop("_aviso_persistencia", None)
@@ -137,8 +146,7 @@ else:
     )
 
 if col_t3.button("🚪 Sair", use_container_width=True, help="Sair / Trocar Usuário"):
-    st.session_state.pop("perfil_logado", None)
-    st.session_state.pop("db", None)
+    sair_da_conta()
     st.rerun()
 
 if moto_escolhida_id != moto_ativa_id:
@@ -201,25 +209,45 @@ with st.expander("🎙️ Lançar por Voz (IA Gemini — Gasolina, Turno ou Manu
                     st.rerun()
 
             elif tipo_v == "turno":
-                cv1, cv2, cv3 = st.columns(3)
-                v_km_fim = cv1.number_input("Km Final", value=odo_v, step=1, key="v_kmf")
-                v_app = cv2.number_input("Apps (R$)", value=float(voz_res.get("ganho_app") or 0.0), step=5.0, key="v_app")
-                v_est = cv3.number_input("Estab. (R$)", value=float(voz_res.get("ganho_estab") or 0.0), step=5.0, key="v_est")
+                marca_voz = hashlib.md5(json.dumps(voz_res, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:10]
+                if st.session_state.get("_voz_marca") != marca_voz:      # novo áudio: pré-preenche uma vez
+                    limpar_prefixo("voz_o")
+                    ganho_app_voz = float(voz_res.get("ganho_app") or 0.0)
+                    ganho_estab_voz = float(voz_res.get("ganho_estab") or 0.0)
+                    tipo_origem, local_voz = classificar_origem_voz(db["locais"], voz_res.get("estabelecimento"))
+                    if tipo_origem == "apps":
+                        ganho_app_voz, ganho_estab_voz = ganho_app_voz + ganho_estab_voz, 0.0
+                    st.session_state["voz_o_app"] = ganho_app_voz
+                    if ganho_estab_voz > 0:
+                        st.session_state["voz_o_val_0"] = ganho_estab_voz
+                        if tipo_origem == "local":
+                            st.session_state["voz_o_loc_0"] = local_voz["nome"]
+                        elif tipo_origem == "particular":
+                            st.session_state["voz_o_loc_0"] = NOME_PARTICULAR
+                    st.session_state["_voz_marca"] = marca_voz
+                v_km_fim = st.number_input("Km Final", value=odo_v, step=1, key="v_kmf")
+                v_app, v_origens, erro_voz = render_origens(db, papel, user_key, "voz_o")
+                if voz_res.get("estabelecimento"):
+                    st.caption(f"Entendi o local como: “{voz_res.get('estabelecimento')}”. Confira a origem acima.")
                 if st.button("✅ Confirmar Turno por Voz", type="primary", use_container_width=True):
                     dist_v = int(v_km_fim) - int(moto_ativa["hodometro"])
                     if dist_v <= 0:
                         st.error("Km Final precisa ser maior que o hodômetro atual.")
+                    elif erro_voz:
+                        st.error(erro_voz)
                     else:
-                        db["turnos"].append({
+                        registro_voz = {
                             "data": str(date.today()), "moto_id": moto_ativa["id"], "piloto": nome_usuario, "piloto_email": email_usuario,
                             "km_ini": int(moto_ativa["hodometro"]), "km_fim": int(v_km_fim), "km": dist_v,
-                            "ganho_app": float(v_app), "estabelecimento": voz_res.get("estabelecimento") or "Via Voz",
-                            "ganho_estab": float(v_est), "bruto": float(v_app + v_est),
-                            "extras": 0.0, **congelar_custos(moto_ativa)
-                        })
+                            "extras": 0.0, "observacao": "", **congelar_custos(moto_ativa),
+                        }
+                        registro_voz.update(campos_de_ganho(v_app, v_origens))
+                        db["turnos"].append(registro_voz)
                         moto_ativa["hodometro"] = int(v_km_fim)
                         save_state(user_key, db)
                         st.session_state.pop("voz_resultado", None)
+                        st.session_state.pop("_voz_marca", None)
+                        limpar_prefixo("voz_o")
                         st.success("Turno salvo!")
                         st.rerun()
 
@@ -255,17 +283,17 @@ else:
         "📊 1. Meu Dia" if papel == "autonomo" else "📊 1. Operação Frota",
         "⚡ 2. Simular & Orçar",
         "🔧 3. Garagem & Frota",
-        "⚖️ 4. Termômetro CLT" if papel == "autonomo" else "📈 4. Fechamento Gestão"
+        "📊 4. Relatório & CLT" if papel == "autonomo" else "📈 4. Fechamento Gestão"
     ])
 
 with tab_hoje:
     if papel == "piloto":
         filtro_visao = "Apenas Moto Ativa"
-        data_ini, data_fim = seletor_periodo("hoje")
+        data_ini, data_fim = seletor_periodo("hoje", padrao="Últimos 7 dias")
     else:
         col_f1, col_f2 = st.columns(2)
         filtro_visao = col_f1.radio("Moto:", ["Apenas Moto Ativa", "Todas as Motos"], horizontal=True)
-        data_ini, data_fim = seletor_periodo("hoje", col_f2)
+        data_ini, data_fim = seletor_periodo("hoje", col_f2, "Últimos 7 dias")
 
     turnos_filtrados = [
         t for t in db["turnos"]
@@ -381,14 +409,7 @@ with tab_hoje:
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
         if papel != "piloto":
-            with st.expander("🗑️ Excluir um turno lançado errado"):
-                opcoes_ex = [f"{i} | {t['data']} — {t['estabelecimento']} ({t['km']} km | R$ {t['bruto']:.2f})" for i, t in enumerate(db["turnos"])]
-                sel_ex = st.selectbox("Selecione o turno:", options=opcoes_ex)
-                if st.button("Confirmar Exclusão do Turno", type="primary"):
-                    idx_rem = int(sel_ex.split(" | ")[0])
-                    db["turnos"].pop(idx_rem)
-                    save_state(user_key, db)
-                    st.rerun()
+            render_edicao(db, user_key, papel, motos_dict, email_usuario, "turnos")
 with tab_sim:
     if papel == "piloto":
         sub_app = None
@@ -559,7 +580,11 @@ if tab_clt is not None:
         if papel == "gestor":
             render_relatorio_gerencial(db, motos_dict, moto_ativa)
         else:
-            render_aba_clt(db, motos_dict, moto_ativa)
+            sub_rel, sub_clt = st.tabs(["📊 Meus números", "⚖️ Termômetro CLT"])
+            with sub_rel:
+                render_relatorio_gerencial(db, motos_dict, moto_ativa, papel=papel)
+            with sub_clt:
+                render_aba_clt(db, motos_dict, moto_ativa)
 
 st.divider()
 st.caption(f"Raio-X do Entregador • v{APP_VERSION} • ambiente: {st.secrets.get('APP_ENV', 'prod')}")

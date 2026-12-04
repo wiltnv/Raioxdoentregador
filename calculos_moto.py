@@ -1,4 +1,5 @@
 import json
+from ids import garantir_ids
 from catalogo_motos import CATALOGO_MOTOS, criar_moto_do_catalogo
 
 PISO_CLT_MENSAL = 3254.46
@@ -113,6 +114,7 @@ def migrate_data(raw):
     if "locais" not in raw or not isinstance(raw["locais"], list):
         raw["locais"] = []
 
+    garantir_ids(raw)
     return raw
 
 def calc_custos_moto(m):

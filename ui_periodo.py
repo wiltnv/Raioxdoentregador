@@ -6,11 +6,11 @@ from turnos import FUSO
 from relatorio import PERIODOS, intervalo_periodo
 
 
-def seletor_periodo(chave, container=None):
+def seletor_periodo(chave, container=None, padrao="Este mês"):
     """Seletor de período sem data fixa. Retorna (data_ini, data_fim) como 'AAAA-MM-DD' ou None (aberto)."""
     alvo = container or st
     hoje = datetime.now(FUSO).date()
-    opcao = alvo.selectbox("Período", PERIODOS, index=0, key=f"{chave}_periodo")
+    opcao = alvo.selectbox("Período", PERIODOS, index=PERIODOS.index(padrao) if padrao in PERIODOS else 0, key=f"{chave}_periodo")
     if opcao == "Personalizado":
         faixa = st.date_input("De / até", value=(hoje - timedelta(days=30), hoje), key=f"{chave}_datas")
         if not (isinstance(faixa, (tuple, list)) and len(faixa) == 2):

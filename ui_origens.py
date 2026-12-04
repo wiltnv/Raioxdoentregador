@@ -16,11 +16,13 @@ def limpar_prefixo(prefixo):
         del st.session_state[k]
 
 
-def _resolver(db, escolha):
+def _resolver(db, escolha, extras=None):
     if escolha == NOME_PARTICULAR:
         return {"id": ID_PARTICULAR, "nome": NOME_PARTICULAR}
     if escolha == OUTRO_LABEL:
         return {"id": ID_OUTRO, "nome": NOME_OUTRO}
+    if extras and escolha in extras:
+        return extras[escolha]
     return next((l for l in locais_ativos(db["locais"]) if l["nome"] == escolha), None)
 
 
@@ -83,7 +85,7 @@ def _cb_arquivar(user_key, local_id):
 
 
 # ---------- telas ----------
-def render_origens(db, papel, user_key, prefixo):
+def render_origens(db, papel, user_key, prefixo, extras=None):
     """Campos de ganho: Apps + uma ou mais origens. Retorna (ganho_app, origens, erro)."""
     ganho_app = st.number_input("Ganhos Apps / iFood-Bee (R$)", min_value=0.0, step=5.0, key=f"{prefixo}_app")
 
@@ -91,7 +93,8 @@ def render_origens(db, papel, user_key, prefixo):
     n = st.session_state.setdefault(n_key, 1)
     nomes = [l["nome"] for l in locais_ativos(db["locais"])]
     ultima = OUTRO_LABEL if papel == "piloto" else ADD_NOVO
-    opcoes = [PLACEHOLDER] + nomes + [NOME_PARTICULAR, ultima]
+    opcoes_extras = [n for n in (extras or {}) if n not in nomes and n != NOME_PARTICULAR]
+    opcoes = [PLACEHOLDER] + nomes + [NOME_PARTICULAR] + opcoes_extras + [ultima]
 
     linhas = []
     for i in range(n):
@@ -111,7 +114,7 @@ def render_origens(db, papel, user_key, prefixo):
                       args=(user_key, nk, aviso_key, conf_key, loc_key))
             if st.session_state.get(aviso_key):
                 st.warning(st.session_state[aviso_key])
-        linhas.append((_resolver(db, escolha), valor))
+        linhas.append((_resolver(db, escolha, extras), valor))
 
     if papel == "piloto":
         st.caption("Não achou o cliente? Escolha “Outro” e avise o gestor. Se ele acabou de cadastrar, toque em 🔄 Recarregar da Nuvem (barra lateral).")
