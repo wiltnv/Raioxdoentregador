@@ -121,8 +121,8 @@ class FakeSt:
     def divider(self):
         pass
 
-    def metric(self, *a, **k):
-        pass
+    def metric(self, label, value="", *a, **k):
+        self.mensagens.append(("metric", f"{label}: {value}"))
 
     # ---- layout ----
     def columns(self, spec, **kw):

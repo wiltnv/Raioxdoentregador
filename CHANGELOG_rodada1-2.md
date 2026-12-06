@@ -137,3 +137,15 @@
 - Testes de tela com Streamlit e banco simulados (tests/fake_streamlit.py, tests/fake_sb.py): edição ponta a ponta, sessão
   persistente (login, atualizar a página, sair, conta excluída) e o app inteiro por perfil.
 - Novos: `ids.py`, `edicao.py`, `sessoes.py`, `ui_edicao.py`, `ui_sessao.py`, `sql/ondaB_sessoes.sql`.
+
+## Relatório: gastos reais, caixa real e saldo da Caixinha
+- ⛽ Combustível: gasto real, litros, preço médio do litro, km/L real (entre abastecimentos, supõe tanque cheio; descarta pares impossíveis),
+  comparação com o estimado nos turnos e tabela por moto.
+- 🔧 Oficina: total do período, peças × mão de obra, por componente (vezes, média, último km), por oficina e por moto.
+- 💰 Caixa real × lucro estimado: o que entrou menos o que foi pago de verdade (abastecimentos, oficina, extras) ao lado do lucro
+  estimado pelo custo por km gravado, com a tabela item a item. O lucro estimado daqui é o mesmo "Lucro Líquido" do topo.
+- 🪙 Saldo da Caixinha: reserva acumulada (peças e fixos) menos a oficina, desde o primeiro turno registrado, com a variação do período.
+- Gastos anteriores ao primeiro turno registrado ficam fora do caixa real e do saldo (não há entradas para compará-los).
+- Com filtro de piloto ou de cliente, o caixa real e o saldo ficam ocultos (combustível e oficina pertencem à moto).
+- Com período sem turnos, os gastos reais continuam aparecendo. CSV de abastecimentos e de manutenções do período.
+- Disponível para autônomo e gestor. Novos: `gastos_reais.py`, `ui_gastos_reais.py`, `tests/test_gastos_reais.py`, `tests/test_ui_relatorio.py`.
