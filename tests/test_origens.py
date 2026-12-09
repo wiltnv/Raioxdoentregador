@@ -115,6 +115,35 @@ class TestOrigensDoTurno(unittest.TestCase):
         self.assertEqual(O.origens_do_turno(novo), novo["origens"])
 
 
+class TestVozEOrigemAntiga(unittest.TestCase):
+    def locais(self):
+        return lista("Golden Sushi", "Rotisseria Santa Efigênia")
+
+    def test_voz_casa_com_a_lista(self):
+        l = self.locais()
+        self.assertEqual(O.classificar_origem_voz(l, "golden sushi")[1]["nome"], "Golden Sushi")
+        self.assertEqual(O.classificar_origem_voz(l, "Golden Suchi")[1]["nome"], "Golden Sushi")   # erro de transcrição
+        self.assertEqual(O.classificar_origem_voz(l, "Rotisseria Santa Efigenia")[1]["nome"], "Rotisseria Santa Efigênia")
+
+    def test_voz_apps_particular_e_desconhecido(self):
+        l = self.locais()
+        self.assertEqual(O.classificar_origem_voz(l, "iFood")[0], "apps")
+        self.assertEqual(O.classificar_origem_voz(l, "corrida pelo 99")[0], "apps")
+        self.assertEqual(O.classificar_origem_voz(l, "particular")[0], "particular")
+        self.assertEqual(O.classificar_origem_voz(l, "Padaria do Zé")[0], "nenhum")
+        self.assertEqual(O.classificar_origem_voz(l, "")[0], "nenhum")
+
+    def test_voz_ignora_local_arquivado(self):
+        l = self.locais()
+        O.arquivar_local(l, l[0]["id"])
+        self.assertEqual(O.classificar_origem_voz(l, "Golden Sushi")[0], "nenhum")
+
+    def test_origens_de_turno_antigo_com_nomes_diferentes_nao_se_misturam(self):
+        r = O.montar_origens([({"id": None, "nome": "Local A"}, 10.0), ({"id": None, "nome": "Local B"}, 20.0),
+                              ({"id": None, "nome": "Local A"}, 5.0)])
+        self.assertEqual([(o["local"], o["valor"]) for o in r], [("Local A", 15.0), ("Local B", 20.0)])
+
+
 class TestDadosEMesclagem(unittest.TestCase):
     def test_conta_nova_ou_antiga_ganha_lista_vazia(self):
         self.assertEqual(get_default_data()["locais"], [])

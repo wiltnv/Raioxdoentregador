@@ -8,6 +8,7 @@ from seguranca import (
 )
 from convites import consumir_convite, devolver_uso
 from equipe import state_key_pessoal
+from ui_sessao import habilitada as sessao_habilitada, iniciar_sessao_persistente
 from turnos import agora_utc, parse_iso
 
 COLUNAS_LOGIN = "id, email, nome, pin_hash, papel, empresa_id, state_key, tentativas_falhas, bloqueado_ate"
@@ -78,6 +79,23 @@ def autenticar_usuario(email: str, pin: str):
         return perfil, None
     except Exception as e:
         return None, f"Erro ao consultar login: {e}"
+
+
+def carregar_perfil_por_id(sb, profile_id):
+    """Perfil completo (mesmo formato do login) a partir do id, para restaurar a sessão. None se não existir."""
+    try:
+        res = sb.table("profiles").select("id, email, nome, papel, empresa_id, state_key").eq("id", profile_id).execute()
+        perfil = next(iter(res.data or []), None)
+        if not perfil:
+            return None
+        empresa_info = None
+        if perfil.get("empresa_id"):
+            r = sb.table("empresas").select("*").eq("id", perfil["empresa_id"]).execute()
+            empresa_info = next(iter(r.data or []), None)
+        perfil["empresa"] = empresa_info
+        return perfil
+    except Exception:
+        return None
 
 
 def cadastrar_usuario(nome: str, email: str, pin: str, papel: str, nome_empresa: str = "", codigo_convite: str = ""):
@@ -174,12 +192,15 @@ def render_tela_login():
         with st.form("form_login_v3"):
             l_email = st.text_input("E-mail:", placeholder="seuemail@exemplo.com")
             l_pin = st.text_input("PIN de Acesso (4 a 6 números):", type="password", max_chars=6)
+            manter = st.checkbox("Manter conectado neste aparelho", value=True) if sessao_habilitada() else False
             if st.form_submit_button("Entrar", type="primary", use_container_width=True):
                 perfil, erro = autenticar_usuario(l_email, l_pin)
                 if erro:
                     st.error(erro)
                 else:
                     st.session_state["perfil_logado"] = perfil
+                    if manter:
+                        iniciar_sessao_persistente(perfil)
                     st.session_state.pop("db", None)
                     st.rerun()
 
@@ -226,6 +247,7 @@ def render_tela_login():
                         st.error(erro)
                     else:
                         st.session_state["perfil_logado"] = perfil
+                        iniciar_sessao_persistente(perfil)
                         st.session_state["auth_modo"] = "login"
                         st.session_state.pop("db", None)
                         st.rerun()

@@ -120,3 +120,20 @@
 - Padrões pessoais antigos removidos do formato muito antigo ("moto" no singular).
 - Novos: `manutencao.py`, `ui_periodo.py`, `tests/test_custos_congelados.py`, `tests/test_manutencao.py`.
 - Script da produção separado: `producao_parte5_seus_dados.sql` (seus dados, já com o custo da época).
+
+## Onda B
+- Editar e excluir lançamentos (autônomo e gestor; piloto não): turnos no "Meu Dia", abastecimentos e manutenções na Garagem.
+  O custo da época do turno NÃO muda ao editar (há uma caixa opcional para recalcular). Hodômetro da moto só sobe.
+  Editar/excluir abastecimento acompanha o preço da gasolina da moto só se for o mais recente. Editar/excluir manutenção
+  recalcula a última troca da peça só se o registro era a origem dela. Excluir pede confirmação; cada edição guarda
+  `editado_em` e `editado_por`.
+- Todo lançamento ganha um `id` estável (derivado do conteúdo nos registros antigos), sem duplicar na mesclagem entre sessões.
+- Sessão persistente ("Manter conectado neste aparelho"): código aleatório no aparelho, só o hash no banco (tabela `sessoes`,
+  30 dias, renovada a cada uso, apagada ao sair ou quando a conta é excluída). DESLIGADA por padrão: ligue com o Secret
+  `SESSAO_PERSISTENTE = "1"` depois de rodar `sql/ondaB_sessoes.sql`. Qualquer falha cai no login normal.
+- Relatório do autônomo ("📊 4. Relatório & CLT"): período, resumo, clientes, destaques, comparação de motos (se houver 2 ou mais) e CSV.
+- Voz de turno usa a lista de locais: casa o nome falado com o cliente cadastrado (tolera erro de transcrição) e exige conferir a origem.
+- "Meu Dia" abre em "Últimos 7 dias".
+- Testes de tela com Streamlit e banco simulados (tests/fake_streamlit.py, tests/fake_sb.py): edição ponta a ponta, sessão
+  persistente (login, atualizar a página, sair, conta excluída) e o app inteiro por perfil.
+- Novos: `ids.py`, `edicao.py`, `sessoes.py`, `ui_edicao.py`, `ui_sessao.py`, `sql/ondaB_sessoes.sql`.
