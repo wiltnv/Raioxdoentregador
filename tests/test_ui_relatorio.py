@@ -46,7 +46,10 @@ class TestRelatorioComGastosReais(unittest.TestCase):
 
     def render(self, papel="autonomo"):
         self.st.nova_execucao()
-        self.ui.render_relatorio_gerencial(self.db, self.motos, self.moto, papel=papel)
+        try:
+            self.ui.render_relatorio_gerencial(self.db, self.motos, self.moto, papel=papel)
+        finally:
+            self.st.fechar_execucao()
         return {m[1].split(":")[0]: m[1].split(": ", 1)[1] for m in self.st.mensagens if m[0] == "metric"}
 
     def test_valores_na_tela_batem_com_o_calculo(self):

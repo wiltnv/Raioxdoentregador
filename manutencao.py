@@ -32,3 +32,17 @@ def registrar_troca(moto, componente, hodometro, valor_total=0.0, atualizar_cust
     if atualizar_custo and mais_recente and valor_total and float(valor_total) > 0:
         p["custo"] = float(valor_total)
     return p
+
+
+def pecas_em_atencao(moto, limite=85.0):
+    """[(nome, % de desgaste)] das peças no limite ou acima dele, da mais gasta para a menos gasta."""
+    hodometro = int(moto.get("hodometro") or 0)
+    saida = []
+    for p in moto.get("pecas", []):
+        intervalo = float(p.get("intervalo") or 0)
+        if intervalo <= 0:
+            continue
+        pct = (hodometro - int(p.get("ultima_troca") or 0)) / intervalo * 100
+        if pct >= limite:
+            saida.append((p["nome"], pct))
+    return sorted(saida, key=lambda x: -x[1])

@@ -214,6 +214,8 @@ class TestSessaoPersistente(Base):
                 return "rerun"
             except F.Stop:
                 return "stop"
+            finally:
+                self.st.fechar_execucao()
 
         self.assertEqual(rodar(), "stop")                               # 1ª: lendo o aparelho ("Carregando…")
         self.assertTrue([m for m in self.st.mensagens if "Carregando" in m[1]])
@@ -232,6 +234,8 @@ class TestSessaoPersistente(Base):
                 runpy.run_path(os.path.join(RAIZ, "raiox_app.py"), run_name="__main__")
             except F.Stop:
                 return "stop"
+            finally:
+                self.st.fechar_execucao()
             return "fim"
 
         rodar()

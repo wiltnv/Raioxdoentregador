@@ -149,3 +149,18 @@
 - Com filtro de piloto ou de cliente, o caixa real e o saldo ficam ocultos (combustível e oficina pertencem à moto).
 - Com período sem turnos, os gastos reais continuam aparecendo. CSV de abastecimentos e de manutenções do período.
 - Disponível para autônomo e gestor. Novos: `gastos_reais.py`, `ui_gastos_reais.py`, `tests/test_gastos_reais.py`, `tests/test_ui_relatorio.py`.
+
+## Navegação por telas
+- Seletor no topo (🏠 Hoje · ➕ Lançar · 🧮 Orçar · 📊 Painéis · 🏍️ Moto/Frota). Só a tela escolhida é executada e os atalhos trocam de tela.
+- 🏠 Hoje: cartão Iniciar/Encerrar turno no topo, atalhos (⛽ Abastecer, 🔧 Oficina, 🎙️ Voz, 🧮 Orçar), alerta de peças em atenção
+  (85% ou mais do intervalo, com botão para a moto) e os números do período (padrão "Últimos 7 dias").
+- ➕ Lançar: Turno | Abastecer | Oficina | Voz. Cada tipo reúne formulário, histórico e edição/exclusão.
+- 🧮 Orçar: a ferramenta de orçamento, em tela própria.
+- 📊 Painéis (autônomo e gestor): Meus números | Termômetro CLT (autônomo) ou o fechamento do gestor. O piloto não tem Painéis.
+- 🏍️ Moto (gestor: Frota): saúde das peças e configurar moto; convites e equipe do gestor ficam aqui.
+- Meus locais / Clientes passou para a barra lateral.
+- Correção: o editor de turnos aparecia só se houvesse turnos no período do histórico; agora é independente do período.
+- Sair de uma tela e voltar: o formulário de edição e a voz são preenchidos de novo, e o tipo de lançamento escolhido é lembrado.
+- Limitação conhecida: campos digitados e ainda não salvos (endereços do orçamento, ganhos de um turno a encerrar) são reiniciados ao trocar de tela.
+- `aba_garagem.render_aba_garagem(..., partes=[...])` escolhe o que mostrar. Novos: `navegacao.py`, `ui_nav.py`, `manutencao.pecas_em_atencao`,
+  `tests/test_navegacao.py`, `tests/test_ui_navegacao.py`. O simulador de teste passou a descartar o estado de campos não desenhados, como o Streamlit real.

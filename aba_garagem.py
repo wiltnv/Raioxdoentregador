@@ -1,3 +1,4 @@
+import contextlib
 import streamlit as st
 import pandas as pd
 from datetime import date
@@ -11,149 +12,157 @@ def _email_logado():
     return (st.session_state.get("perfil_logado") or {}).get("email", "")
 
 
-def render_aba_garagem(db, user_key, moto_ativa, custo_gas_km, custo_reserva_km, papel="autonomo", empresa_info=None):
-    if papel == "piloto":
-        sub_pecas, sub_abast, sub_manut = st.tabs(["🩺 Saúde das Peças", "⛽ Abastecer", "🛠️ Oficina"])
-        sub_config = None
+ROTULOS_PARTES = {"pecas": "🩺 Saúde das Peças", "abastecer": "⛽ Abastecer", "oficina": "🛠️ Oficina", "config": "⚙️ Configurar Moto"}
+
+
+def render_aba_garagem(db, user_key, moto_ativa, custo_gas_km, custo_reserva_km, papel="autonomo", empresa_info=None, partes=None):
+    """`partes` escolhe o que mostrar: pecas, abastecer, oficina, config. Com uma só, sem abas. O piloto não vê config."""
+    partes = [p for p in (partes or list(ROTULOS_PARTES)) if p in ROTULOS_PARTES and (papel != "piloto" or p != "config")]
+    if len(partes) == 1:
+        ctxs = {partes[0]: contextlib.nullcontext()}
     else:
-        sub_pecas, sub_abast, sub_manut, sub_config = st.tabs(["🩺 Saúde das Peças", "⛽ Abastecer", "🛠️ Oficina", "⚙️ Configurar Moto"])
+        ctxs = dict(zip(partes, st.tabs([ROTULOS_PARTES[p] for p in partes])))
+    sub_pecas, sub_abast, sub_manut, sub_config = (ctxs.get("pecas"), ctxs.get("abastecer"), ctxs.get("oficina"), ctxs.get("config"))
 
     if not isinstance(moto_ativa.get("pecas"), list) or not moto_ativa.get("pecas"):
         moto_padrao = criar_moto_do_catalogo(moto_ativa["id"], moto_ativa["apelido"], next(iter(CATALOGO_MOTOS.keys())), int(moto_ativa.get("hodometro", 0)))
         moto_ativa["pecas"] = moto_padrao["pecas"]
 
-    with sub_pecas:
-        st.subheader(f"Painel de Desgaste — {moto_ativa['apelido']}")
-        if papel != "piloto":
-            g1, g2, g3 = st.columns(3)
-            g1.metric("Combustível / Km", f"R$ {custo_gas_km:.3f}")
-            g2.metric("Reserva Peças+Fixos / Km", f"R$ {custo_reserva_km:.3f}")
-            g3.metric("Total / Km", f"R$ {custo_gas_km + custo_reserva_km:.3f}")
-
-        for idx, info_p in enumerate(moto_ativa["pecas"]):
-            nome_p = info_p.get("nome", f"Peça {idx + 1}")
-            ult_km_val = int(info_p.get("ultima_troca", 0))
-            vida_val = int(info_p.get("intervalo", 1000))
-            custo_val = float(info_p.get("custo", 0.0))
-
-            km_rodado_p = max(0, int(moto_ativa.get("hodometro", 0)) - ult_km_val)
-            vida_p = max(1, vida_val)
-            pct_uso = min(1.0, km_rodado_p / vida_p)
-            km_restante = vida_p - km_rodado_p
-
-            if pct_uso >= 1.0:
-                status_icon = "🚨 VENCIDA"
-            elif pct_uso >= 0.80:
-                status_icon = "⚠️ ATENÇÃO"
-            else:
-                status_icon = "✅ OK"
-
-            col_p1, col_p2, col_p3 = st.columns([1.4, 1, 1])
-            col_p1.markdown(f"**{nome_p}** ({status_icon})")
-            col_p2.caption(f"Rodou: {km_rodado_p:,} / {vida_p:,} km")
-            col_p3.caption(f"Resta: **{km_restante:,} km**")
-            st.progress(pct_uso)
-
+    if sub_pecas is not None:
+        with sub_pecas:
+            st.subheader(f"Painel de Desgaste — {moto_ativa['apelido']}")
             if papel != "piloto":
-                with st.expander(f"Editar parâmetro: {nome_p}"):
-                    ep1, ep2, ep3 = st.columns(3)
-                    novo_custo_p = ep1.number_input("Custo Troca (R$)", value=custo_val, step=5.0, key=f"c_{moto_ativa['id']}_{idx}")
-                    nova_vida_p = ep2.number_input("Vida Útil (km)", value=vida_val, step=500, key=f"v_{moto_ativa['id']}_{idx}")
-                    novo_ult_p = ep3.number_input("Última Troca (km)", value=ult_km_val, step=100, key=f"u_{moto_ativa['id']}_{idx}")
-                    if st.button("Salvar Parâmetro", key=f"btn_{moto_ativa['id']}_{idx}"):
-                        info_p["custo"] = float(novo_custo_p)
-                        info_p["intervalo"] = int(nova_vida_p)
-                        info_p["ultima_troca"] = int(novo_ult_p)
-                        save_state(user_key, db)
-                        st.success(f"{nome_p} atualizado!")
-                        st.rerun()
+                g1, g2, g3 = st.columns(3)
+                g1.metric("Combustível / Km", f"R$ {custo_gas_km:.3f}")
+                g2.metric("Reserva Peças+Fixos / Km", f"R$ {custo_reserva_km:.3f}")
+                g3.metric("Total / Km", f"R$ {custo_gas_km + custo_reserva_km:.3f}")
 
-    with sub_abast:
-        st.subheader("Registrar Abastecimento (Consumo Real)")
-        with st.form("form_abastecimento"):
-            ab1, ab2, ab3 = st.columns(3)
-            data_ab = ab1.date_input("Data", value=date.today())
-            odo_ab = ab2.number_input("Hodômetro no Posto (km)", value=int(moto_ativa.get("hodometro", 0)), step=1)
-            litros_ab = ab3.number_input("Litros Abastecidos", min_value=0.1, value=10.0, step=0.1, format="%.2f")
+            for idx, info_p in enumerate(moto_ativa["pecas"]):
+                nome_p = info_p.get("nome", f"Peça {idx + 1}")
+                ult_km_val = int(info_p.get("ultima_troca", 0))
+                vida_val = int(info_p.get("intervalo", 1000))
+                custo_val = float(info_p.get("custo", 0.0))
 
-            ab4, ab5 = st.columns(2)
-            valor_ab = ab4.number_input("Valor Total Pago (R$)", min_value=1.0, value=59.90, step=1.0, format="%.2f")
-            posto_ab = ab5.text_input("Posto / Bandeira", value="Shell / Ipiranga")
+                km_rodado_p = max(0, int(moto_ativa.get("hodometro", 0)) - ult_km_val)
+                vida_p = max(1, vida_val)
+                pct_uso = min(1.0, km_rodado_p / vida_p)
+                km_restante = vida_p - km_rodado_p
 
-            if st.form_submit_button("Salvar Abastecimento", use_container_width=True):
-                preco_l_calc = round(valor_ab / litros_ab, 2)
-                db["abastecimentos"].append({
-                    "data": str(data_ab), "moto_id": moto_ativa["id"], "hodometro": int(odo_ab),
-                    "litros": float(litros_ab), "valor_pago": float(valor_ab),
-                    "preco_litro": preco_l_calc, "posto": posto_ab
-                })
-                if papel != "piloto":
-                    moto_ativa["preco_gasolina"] = preco_l_calc
-                if odo_ab > int(moto_ativa.get("hodometro", 0)):
-                    moto_ativa["hodometro"] = int(odo_ab)
-                save_state(user_key, db)
-                if papel == "piloto":
-                    st.success("Abastecimento salvo!")
+                if pct_uso >= 1.0:
+                    status_icon = "🚨 VENCIDA"
+                elif pct_uso >= 0.80:
+                    status_icon = "⚠️ ATENÇÃO"
                 else:
-                    st.success(f"Abastecimento salvo! Preço/L atualizado para R$ {preco_l_calc:.2f}.")
-                st.rerun()
+                    status_icon = "✅ OK"
 
-        abast_moto = [a for a in db["abastecimentos"] if a.get("moto_id") == moto_ativa["id"]]
-        if len(abast_moto) >= 2:
-            abast_ord = sorted(abast_moto, key=lambda x: x["hodometro"])
-            ult, pen = abast_ord[-1], abast_ord[-2]
-            km_trecho = ult["hodometro"] - pen["hodometro"]
-            if km_trecho > 0 and ult["litros"] > 0:
-                media_real = km_trecho / ult["litros"]
-                st.info(f"⛽ **Última Média Real Medida:** **{media_real:.1f} km/L** ({km_trecho} km com {ult['litros']:.2f} L)")
+                col_p1, col_p2, col_p3 = st.columns([1.4, 1, 1])
+                col_p1.markdown(f"**{nome_p}** ({status_icon})")
+                col_p2.caption(f"Rodou: {km_rodado_p:,} / {vida_p:,} km")
+                col_p3.caption(f"Resta: **{km_restante:,} km**")
+                st.progress(pct_uso)
+
                 if papel != "piloto":
-                    if st.button(f"Aplicar {media_real:.1f} km/L como consumo base da moto"):
-                        moto_ativa["consumo_kml"] = round(media_real, 1)
-                        save_state(user_key, db)
-                        st.rerun()
+                    with st.expander(f"Editar parâmetro: {nome_p}"):
+                        ep1, ep2, ep3 = st.columns(3)
+                        novo_custo_p = ep1.number_input("Custo Troca (R$)", value=custo_val, step=5.0, key=f"c_{moto_ativa['id']}_{idx}")
+                        nova_vida_p = ep2.number_input("Vida Útil (km)", value=vida_val, step=500, key=f"v_{moto_ativa['id']}_{idx}")
+                        novo_ult_p = ep3.number_input("Última Troca (km)", value=ult_km_val, step=100, key=f"u_{moto_ativa['id']}_{idx}")
+                        if st.button("Salvar Parâmetro", key=f"btn_{moto_ativa['id']}_{idx}"):
+                            info_p["custo"] = float(novo_custo_p)
+                            info_p["intervalo"] = int(nova_vida_p)
+                            info_p["ultima_troca"] = int(novo_ult_p)
+                            save_state(user_key, db)
+                            st.success(f"{nome_p} atualizado!")
+                            st.rerun()
 
-        if abast_moto:
-            st.dataframe(pd.DataFrame(abast_moto)[["data", "hodometro", "litros", "valor_pago", "preco_litro", "posto"]], use_container_width=True, hide_index=True)
-        render_edicao(db, user_key, papel, {moto_ativa["id"]: moto_ativa}, _email_logado(), "abastecimentos")
-    with sub_manut:
-        st.subheader("Registrar Serviço / Troca de Peça")
-        nomes_pecas = [p.get("nome", "") for p in moto_ativa["pecas"] if p.get("nome")]
-        opcoes_comp = nomes_pecas + ["Outro Serviço / Mão de Obra Avulsa"]
-        with st.form("form_manutencao"):
-            mn1, mn2, mn3 = st.columns(3)
-            data_mn = mn1.date_input("Data", value=date.today())
-            odo_mn = mn2.number_input("Hodômetro na Troca (km)", value=int(moto_ativa.get("hodometro", 0)), step=1)
-            comp_mn = mn3.selectbox("Componente / Peça", options=opcoes_comp)
+    if sub_abast is not None:
+        with sub_abast:
+            st.subheader("Registrar Abastecimento (Consumo Real)")
+            with st.form("form_abastecimento"):
+                ab1, ab2, ab3 = st.columns(3)
+                data_ab = ab1.date_input("Data", value=date.today())
+                odo_ab = ab2.number_input("Hodômetro no Posto (km)", value=int(moto_ativa.get("hodometro", 0)), step=1)
+                litros_ab = ab3.number_input("Litros Abastecidos", min_value=0.1, value=10.0, step=0.1, format="%.2f")
 
-            mn4, mn5, mn6 = st.columns(3)
-            oficina_mn = mn4.text_input("Oficina / Mecânico", value="Oficina Local")
-            val_peca_mn = mn5.number_input("Valor Peça (R$)", min_value=0.0, value=0.0, step=5.0)
-            val_mo_mn = mn6.number_input("Mão de Obra (R$)", min_value=0.0, value=0.0, step=5.0)
+                ab4, ab5 = st.columns(2)
+                valor_ab = ab4.number_input("Valor Total Pago (R$)", min_value=1.0, value=59.90, step=1.0, format="%.2f")
+                posto_ab = ab5.text_input("Posto / Bandeira", value="Shell / Ipiranga")
 
-            obs_mn = st.text_input("Observação (marca da peça, garantia, etc.)")
-            resetar_ciclo = st.checkbox("Zerar desgaste desta peça no painel (iniciar novo ciclo a partir deste km)", value=True)
+                if st.form_submit_button("Salvar Abastecimento", use_container_width=True):
+                    preco_l_calc = round(valor_ab / litros_ab, 2)
+                    db["abastecimentos"].append({
+                        "data": str(data_ab), "moto_id": moto_ativa["id"], "hodometro": int(odo_ab),
+                        "litros": float(litros_ab), "valor_pago": float(valor_ab),
+                        "preco_litro": preco_l_calc, "posto": posto_ab
+                    })
+                    if papel != "piloto":
+                        moto_ativa["preco_gasolina"] = preco_l_calc
+                    if odo_ab > int(moto_ativa.get("hodometro", 0)):
+                        moto_ativa["hodometro"] = int(odo_ab)
+                    save_state(user_key, db)
+                    if papel == "piloto":
+                        st.success("Abastecimento salvo!")
+                    else:
+                        st.success(f"Abastecimento salvo! Preço/L atualizado para R$ {preco_l_calc:.2f}.")
+                    st.rerun()
 
-            if st.form_submit_button("Registrar Manutenção", use_container_width=True):
-                total_mn = val_peca_mn + val_mo_mn
-                db["manutencoes"].append({
-                    "data": str(data_mn), "moto_id": moto_ativa["id"], "hodometro": int(odo_mn),
-                    "tipo": "preventiva", "componente": comp_mn, "oficina": oficina_mn,
-                    "valor_peca": float(val_peca_mn), "valor_total": float(total_mn), "obs": obs_mn
-                })
-                if resetar_ciclo:
-                    registrar_troca(moto_ativa, comp_mn, odo_mn, total_mn, atualizar_custo=(papel != "piloto"))
-                if odo_mn > int(moto_ativa.get("hodometro", 0)):
-                    moto_ativa["hodometro"] = int(odo_mn)
-                save_state(user_key, db)
-                st.success(f"Manutenção registrada (R$ {total_mn:.2f})!")
-                st.rerun()
+            abast_moto = [a for a in db["abastecimentos"] if a.get("moto_id") == moto_ativa["id"]]
+            if len(abast_moto) >= 2:
+                abast_ord = sorted(abast_moto, key=lambda x: x["hodometro"])
+                ult, pen = abast_ord[-1], abast_ord[-2]
+                km_trecho = ult["hodometro"] - pen["hodometro"]
+                if km_trecho > 0 and ult["litros"] > 0:
+                    media_real = km_trecho / ult["litros"]
+                    st.info(f"⛽ **Última Média Real Medida:** **{media_real:.1f} km/L** ({km_trecho} km com {ult['litros']:.2f} L)")
+                    if papel != "piloto":
+                        if st.button(f"Aplicar {media_real:.1f} km/L como consumo base da moto"):
+                            moto_ativa["consumo_kml"] = round(media_real, 1)
+                            save_state(user_key, db)
+                            st.rerun()
 
-        manut_moto = [m for m in db["manutencoes"] if m.get("moto_id") == moto_ativa["id"]]
-        if manut_moto:
-            st.subheader("Histórico de Oficina")
-            colunas_of = ["data", "hodometro", "componente", "oficina", "obs"] if papel == "piloto" else ["data", "hodometro", "componente", "oficina", "valor_total", "obs"]
-            st.dataframe(pd.DataFrame(manut_moto)[colunas_of], use_container_width=True, hide_index=True)
-        render_edicao(db, user_key, papel, {moto_ativa["id"]: moto_ativa}, _email_logado(), "manutencoes")
+            if abast_moto:
+                st.dataframe(pd.DataFrame(abast_moto)[["data", "hodometro", "litros", "valor_pago", "preco_litro", "posto"]], use_container_width=True, hide_index=True)
+            render_edicao(db, user_key, papel, {moto_ativa["id"]: moto_ativa}, _email_logado(), "abastecimentos")
+    if sub_manut is not None:
+        with sub_manut:
+            st.subheader("Registrar Serviço / Troca de Peça")
+            nomes_pecas = [p.get("nome", "") for p in moto_ativa["pecas"] if p.get("nome")]
+            opcoes_comp = nomes_pecas + ["Outro Serviço / Mão de Obra Avulsa"]
+            with st.form("form_manutencao"):
+                mn1, mn2, mn3 = st.columns(3)
+                data_mn = mn1.date_input("Data", value=date.today())
+                odo_mn = mn2.number_input("Hodômetro na Troca (km)", value=int(moto_ativa.get("hodometro", 0)), step=1)
+                comp_mn = mn3.selectbox("Componente / Peça", options=opcoes_comp)
+
+                mn4, mn5, mn6 = st.columns(3)
+                oficina_mn = mn4.text_input("Oficina / Mecânico", value="Oficina Local")
+                val_peca_mn = mn5.number_input("Valor Peça (R$)", min_value=0.0, value=0.0, step=5.0)
+                val_mo_mn = mn6.number_input("Mão de Obra (R$)", min_value=0.0, value=0.0, step=5.0)
+
+                obs_mn = st.text_input("Observação (marca da peça, garantia, etc.)")
+                resetar_ciclo = st.checkbox("Zerar desgaste desta peça no painel (iniciar novo ciclo a partir deste km)", value=True)
+
+                if st.form_submit_button("Registrar Manutenção", use_container_width=True):
+                    total_mn = val_peca_mn + val_mo_mn
+                    db["manutencoes"].append({
+                        "data": str(data_mn), "moto_id": moto_ativa["id"], "hodometro": int(odo_mn),
+                        "tipo": "preventiva", "componente": comp_mn, "oficina": oficina_mn,
+                        "valor_peca": float(val_peca_mn), "valor_total": float(total_mn), "obs": obs_mn
+                    })
+                    if resetar_ciclo:
+                        registrar_troca(moto_ativa, comp_mn, odo_mn, total_mn, atualizar_custo=(papel != "piloto"))
+                    if odo_mn > int(moto_ativa.get("hodometro", 0)):
+                        moto_ativa["hodometro"] = int(odo_mn)
+                    save_state(user_key, db)
+                    st.success(f"Manutenção registrada (R$ {total_mn:.2f})!")
+                    st.rerun()
+
+            manut_moto = [m for m in db["manutencoes"] if m.get("moto_id") == moto_ativa["id"]]
+            if manut_moto:
+                st.subheader("Histórico de Oficina")
+                colunas_of = ["data", "hodometro", "componente", "oficina", "obs"] if papel == "piloto" else ["data", "hodometro", "componente", "oficina", "valor_total", "obs"]
+                st.dataframe(pd.DataFrame(manut_moto)[colunas_of], use_container_width=True, hide_index=True)
+            render_edicao(db, user_key, papel, {moto_ativa["id"]: moto_ativa}, _email_logado(), "manutencoes")
 
     if sub_config is not None:
         opcoes_pil = {"": "🔓 Livre (Qualquer Piloto da Frota)"}

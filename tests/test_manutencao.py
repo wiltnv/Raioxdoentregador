@@ -4,7 +4,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from manutencao import achar_peca, registrar_troca
+from manutencao import achar_peca, registrar_troca, pecas_em_atencao
 
 
 def moto():
@@ -64,6 +64,30 @@ class TestRegistrarTroca(unittest.TestCase):
         m = moto()
         registrar_troca(m, "óleo", 81500, 35.0)
         self.assertEqual(m["pecas"][0]["ultima_troca"], 81500)
+
+
+class TestPecasEmAtencao(unittest.TestCase):
+    def moto(self):
+        return {"hodometro": 1000, "pecas": [
+            {"nome": "Óleo", "intervalo": 1000, "ultima_troca": 100},       # 90%
+            {"nome": "Pneus", "intervalo": 500, "ultima_troca": 0},          # 200%: vencida
+            {"nome": "Vela", "intervalo": 1000, "ultima_troca": 900},        # 10%
+            {"nome": "Sem intervalo", "intervalo": 0, "ultima_troca": 0},
+        ]}
+
+    def test_lista_so_as_que_passaram_do_limite_da_mais_gasta_para_a_menos(self):
+        r = pecas_em_atencao(self.moto())
+        self.assertEqual([n for n, _ in r], ["Pneus", "Óleo"])
+        self.assertAlmostEqual(r[0][1], 200.0)
+        self.assertAlmostEqual(r[1][1], 90.0)
+
+    def test_limite_configuravel(self):
+        self.assertEqual([n for n, _ in pecas_em_atencao(self.moto(), limite=95)], ["Pneus"])
+        self.assertEqual(len(pecas_em_atencao(self.moto(), limite=5)), 3)
+
+    def test_moto_em_dia_e_sem_pecas(self):
+        self.assertEqual(pecas_em_atencao({"hodometro": 100, "pecas": [{"nome": "x", "intervalo": 1000, "ultima_troca": 100}]}), [])
+        self.assertEqual(pecas_em_atencao({}), [])
 
 
 if __name__ == "__main__":

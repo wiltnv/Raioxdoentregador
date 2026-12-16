@@ -72,6 +72,8 @@ class TestAppInteiro(unittest.TestCase):
             return "rerun"
         except F.Stop:
             return "stop"
+        finally:
+            self.st.fechar_execucao()
 
     def erros(self):
         return [m for m in self.st.mensagens if m[0] == "error"]
@@ -113,6 +115,7 @@ class TestAppInteiro(unittest.TestCase):
         self.assertNotIn("db", ss)
     def test_voz_de_turno_preenche_a_origem(self):
         ss = self.preparar("autonomo")
+        ss.update({"tela_atual": "lancar", "lancar_sub": "voz"})
         ss["voz_resultado"] = {"tipo": "turno", "hodometro": 1100, "estabelecimento": "golden", "ganho_estab": 150.0, "ganho_app": 20.0}
         self.assertEqual(self.rodar(), "fim")
         self.assertEqual(self.erros(), [])
@@ -129,6 +132,7 @@ class TestAppInteiro(unittest.TestCase):
 
     def test_voz_com_local_desconhecido_exige_escolher_a_origem(self):
         ss = self.preparar("autonomo")
+        ss.update({"tela_atual": "lancar", "lancar_sub": "voz"})
         ss["voz_resultado"] = {"tipo": "turno", "hodometro": 1100, "estabelecimento": "Lanchonete Nova", "ganho_estab": 80.0, "ganho_app": 0.0}
         self.assertEqual(self.rodar(), "fim")
         self.assertEqual(ss["voz_o_val_0"], 80.0)

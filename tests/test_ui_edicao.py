@@ -57,6 +57,8 @@ class TestTelaDeEdicao(unittest.TestCase):
             return None
         except F.Rerun:
             return "rerun"
+        finally:
+            self.st.fechar_execucao()
 
     def clicar(self, *chaves):
         self.st.cliques.update(chaves)

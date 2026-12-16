@@ -227,6 +227,8 @@ def render_edicao(db, user_key, papel, motos_dict, email_usuario, secao):
         if aberto and reg is None:
             st.session_state.pop(f"{k}_aberto", None)
         elif reg is not None:
+            if f"{PREFIXO[secao]}_data" not in st.session_state:      # campos descartados ao sair da tela: preenche de novo
+                _prefill(secao, db, reg)
             st.markdown("**Editando:** " + descrever(reg, secao))
             if secao == "turnos":
                 dados, erro_previo = _form_turno(db, user_key, papel, reg)
