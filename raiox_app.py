@@ -8,6 +8,9 @@ from catalogo_motos import CATALOGO_MOTOS, criar_moto_do_catalogo
 from origens import campos_de_ganho
 from calculos_moto import PISO_CLT_MENSAL, META_CLT_DIARIA, migrate_data, calc_custos_moto, congelar_custos, custos_do_turno
 from manutencao import registrar_troca
+from ui_nav import render_seletor, render_seletor_lancar, render_atalhos, render_alerta_pecas
+from aba_garagem import render_aba_garagem
+from aba_clt import render_aba_clt
 from servicos_externos import (
     get_supabase, load_state, save_state, buscar_enderecos_online, calcular_rota_osrm, interpretar_audio_gemini,
     carregar_config_precos, salvar_config_precos, obter_moto_ativa_id, definir_moto_ativa,
@@ -167,126 +170,19 @@ else:
     )
 if papel == "gestor" and empresa_info:
     st.info(f"🏢 **{empresa_info.get('nome_empresa')}**")
-    render_convites_gestor(perfil, empresa_info)
-    render_equipe_gestor(empresa_info, db, user_key)
 
-with st.expander("🎙️ Lançar por Voz (IA Gemini — Gasolina, Turno ou Manutenção)"):
-    audio_gravado = st.audio_input("Toque no microfone e fale (ex: 'Coloquei 10 litros, deu 60 reais, hodômetro 81350')", key="voz_cmd")
-    if audio_gravado is not None:
-        audio_bytes = audio_gravado.getvalue()
-        if st.session_state.get("ultimo_audio_len") != len(audio_bytes):
-            with st.spinner("Ouvindo e interpretando lançamento..."):
-                res_ia = interpretar_audio_gemini(audio_bytes, audio_gravado.type, int(moto_ativa["hodometro"]))
-                st.session_state["voz_resultado"] = res_ia
-                st.session_state["ultimo_audio_len"] = len(audio_bytes)
+# ---------------------------------------------------------------- navegação por tela
+# Só a tela escolhida é executada. Configurações raras (locais/clientes) ficam na barra lateral.
+if papel != "piloto":
+    with st.sidebar:
+        render_gerenciar_locais(db, user_key)
 
-    voz_res = st.session_state.get("voz_resultado")
-    if isinstance(voz_res, dict):
-        if "erro" in voz_res:
-            st.error(voz_res["erro"])
-        else:
-            st.info(f"🤖 **Entendi:** {voz_res.get('resumo', 'Lançamento identificado')} (Tipo: **{voz_res.get('tipo', '').upper()}**)")
-            tipo_v = voz_res.get("tipo", "")
-            odo_v = int(voz_res.get("hodometro") or moto_ativa["hodometro"])
+tela = render_seletor(papel)
 
-            if tipo_v == "abastecimento":
-                cv1, cv2, cv3 = st.columns(3)
-                v_litros = cv1.number_input("Litros", value=float(voz_res.get("litros") or 10.0), step=0.5, key="v_lit")
-                v_valor = cv2.number_input("Valor Total (R$)", value=float(voz_res.get("valor_total") or 59.90), step=1.0, key="v_val")
-                v_odo = cv3.number_input("Hodômetro", value=odo_v, step=1, key="v_odo_a")
-                if st.button("✅ Confirmar Abastecimento por Voz", type="primary", use_container_width=True):
-                    db["abastecimentos"].append({
-                        "data": str(date.today()), "moto_id": moto_ativa["id"], "hodometro": int(v_odo),
-                        "litros": float(v_litros), "valor_pago": float(v_valor),
-                        "preco_litro": round(v_valor / max(v_litros, 0.1), 2),
-                        "posto": voz_res.get("posto_ou_oficina", "Via Voz"), "piloto": nome_usuario, "piloto_email": email_usuario
-                    })
-                    if int(v_odo) > int(moto_ativa["hodometro"]):
-                        moto_ativa["hodometro"] = int(v_odo)
-                    save_state(user_key, db)
-                    st.session_state.pop("voz_resultado", None)
-                    st.success("Abastecimento salvo!")
-                    st.rerun()
-
-            elif tipo_v == "turno":
-                marca_voz = hashlib.md5(json.dumps(voz_res, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:10]
-                if st.session_state.get("_voz_marca") != marca_voz:      # novo áudio: pré-preenche uma vez
-                    limpar_prefixo("voz_o")
-                    ganho_app_voz = float(voz_res.get("ganho_app") or 0.0)
-                    ganho_estab_voz = float(voz_res.get("ganho_estab") or 0.0)
-                    tipo_origem, local_voz = classificar_origem_voz(db["locais"], voz_res.get("estabelecimento"))
-                    if tipo_origem == "apps":
-                        ganho_app_voz, ganho_estab_voz = ganho_app_voz + ganho_estab_voz, 0.0
-                    st.session_state["voz_o_app"] = ganho_app_voz
-                    if ganho_estab_voz > 0:
-                        st.session_state["voz_o_val_0"] = ganho_estab_voz
-                        if tipo_origem == "local":
-                            st.session_state["voz_o_loc_0"] = local_voz["nome"]
-                        elif tipo_origem == "particular":
-                            st.session_state["voz_o_loc_0"] = NOME_PARTICULAR
-                    st.session_state["_voz_marca"] = marca_voz
-                v_km_fim = st.number_input("Km Final", value=odo_v, step=1, key="v_kmf")
-                v_app, v_origens, erro_voz = render_origens(db, papel, user_key, "voz_o")
-                if voz_res.get("estabelecimento"):
-                    st.caption(f"Entendi o local como: “{voz_res.get('estabelecimento')}”. Confira a origem acima.")
-                if st.button("✅ Confirmar Turno por Voz", type="primary", use_container_width=True):
-                    dist_v = int(v_km_fim) - int(moto_ativa["hodometro"])
-                    if dist_v <= 0:
-                        st.error("Km Final precisa ser maior que o hodômetro atual.")
-                    elif erro_voz:
-                        st.error(erro_voz)
-                    else:
-                        registro_voz = {
-                            "data": str(date.today()), "moto_id": moto_ativa["id"], "piloto": nome_usuario, "piloto_email": email_usuario,
-                            "km_ini": int(moto_ativa["hodometro"]), "km_fim": int(v_km_fim), "km": dist_v,
-                            "extras": 0.0, "observacao": "", **congelar_custos(moto_ativa),
-                        }
-                        registro_voz.update(campos_de_ganho(v_app, v_origens))
-                        db["turnos"].append(registro_voz)
-                        moto_ativa["hodometro"] = int(v_km_fim)
-                        save_state(user_key, db)
-                        st.session_state.pop("voz_resultado", None)
-                        st.session_state.pop("_voz_marca", None)
-                        limpar_prefixo("voz_o")
-                        st.success("Turno salvo!")
-                        st.rerun()
-
-            elif tipo_v == "manutencao":
-                cv1, cv2, cv3 = st.columns(3)
-                v_comp = cv1.text_input("Serviço / Peça", value=str(voz_res.get("componente") or "Manutenção Geral"), key="v_comp")
-                v_ofic = cv2.text_input("Oficina", value=str(voz_res.get("posto_ou_oficina") or "Não informada"), key="v_ofic")
-                v_tot_m = cv3.number_input("Valor Total (R$)", value=float(voz_res.get("valor_total") or 0.0), step=5.0, key="v_tot_m")
-                v_odo_m = st.number_input("Hodômetro (km)", value=odo_v, step=1, key="v_odo_m")
-                if st.button("✅ Confirmar Manutenção por Voz", type="primary", use_container_width=True):
-                    db["manutencoes"].append({
-                        "data": str(date.today()), "moto_id": moto_ativa["id"], "hodometro": int(v_odo_m),
-                        "tipo": "preventiva", "componente": v_comp.strip() or "Serviço via Voz",
-                        "oficina": v_ofic.strip() or "Não informada", "valor_peca": float(v_tot_m),
-                        "valor_total": float(v_tot_m), "obs": f"[{nome_usuario}] {voz_res.get('resumo') or 'Via voz'}"
-                    })
-                    registrar_troca(moto_ativa, v_comp, int(v_odo_m), float(v_tot_m), atualizar_custo=(papel != "piloto"))
-                    if int(v_odo_m) > int(moto_ativa["hodometro"]):
-                        moto_ativa["hodometro"] = int(v_odo_m)
-                    save_state(user_key, db)
-                    st.session_state.pop("voz_resultado", None)
-                    st.success("Manutenção salva!")
-                    st.rerun()
-if papel == "piloto":
-    tab_hoje, tab_sim, tab_garagem = st.tabs([
-        "📊 1. Meu Turno",
-        "⚡ 2. Simular & Orçar",
-        "🔧 3. Abastecer & Oficina"
-    ])
-    tab_clt = None
-else:
-    tab_hoje, tab_sim, tab_garagem, tab_clt = st.tabs([
-        "📊 1. Meu Dia" if papel == "autonomo" else "📊 1. Operação Frota",
-        "⚡ 2. Simular & Orçar",
-        "🔧 3. Garagem & Frota",
-        "📊 4. Relatório & CLT" if papel == "autonomo" else "📈 4. Fechamento Gestão"
-    ])
-
-with tab_hoje:
+if tela == "hoje":
+    render_turno_em_andamento(db, user_key, perfil, papel, motos_dict, moto_ativa, nome_usuario, email_usuario)
+    render_atalhos()
+    render_alerta_pecas(moto_ativa)
     if papel == "piloto":
         filtro_visao = "Apenas Moto Ativa"
         data_ini, data_fim = seletor_periodo("hoje", padrao="Últimos 7 dias")
@@ -347,9 +243,9 @@ with tab_hoje:
         if km_fora > 0:
             st.caption(f"🚶 Km rodados fora de turno (entre um turno e outro): **{int(km_fora):,} km**")
 
-    render_turno_em_andamento(db, user_key, perfil, papel, motos_dict, moto_ativa, nome_usuario, email_usuario)
-
-    with st.expander("➕ Registrar turno manualmente (sem Iniciar/Encerrar)", expanded=False):
+elif tela == "lancar":
+    lancar_sub = render_seletor_lancar()
+    if lancar_sub == "turno":
         hodo_atual = int(moto_ativa["hodometro"])
         col_d, col1, col2 = st.columns([1.2, 1, 1])
         data_turno = col_d.date_input("Data", value=date.today(), key="man_data")
@@ -380,37 +276,148 @@ with tab_hoje:
                     limpar_prefixo("man")
                     st.success(f"Turno salvo! +{dist} km ({registro['estabelecimento']}).")
                 st.rerun()
+        filtro_visao = "Todas as Motos" if papel != "piloto" else "Apenas Moto Ativa"
+        data_ini, data_fim = seletor_periodo("lanc", padrao="Últimos 7 dias")
+        turnos_filtrados = [
+            t for t in db["turnos"]
+            if (filtro_visao == "Todas as Motos" or t.get("moto_id") == moto_ativa["id"])
+            and (data_ini is None or t["data"] >= data_ini)
+            and (data_fim is None or t["data"] <= data_fim)
+            and (papel != "piloto" or (t.get("piloto_email") == email_usuario if t.get("piloto_email") else t.get("piloto") == nome_usuario))
+        ]
+        if turnos_filtrados:
+            st.subheader("Histórico de Turnos")
+            rows = []
+            for t in turnos_filtrados:
+                m_ref = motos_dict.get(t.get("moto_id"), moto_ativa)
+                _, _, c_km_ref = custos_do_turno(t, motos_dict, moto_ativa)
+                liq = t["bruto"] - (t["km"] * c_km_ref) - t.get("extras", 0.0)
+                row_item = {
+                    "Data": t["data"], "Moto": m_ref["apelido"], "Origem": t["estabelecimento"],
+                    "Km": t["km"]
+                }
+                row_item["Duração"] = formatar_duracao(t["duracao_min"]) if t.get("duracao_min") else "-"
+                if papel != "piloto":
+                    row_item["Bruto (R$)"] = round(t["bruto"], 2)
+                    row_item["Gastos (R$)"] = round(t.get("extras", 0.0), 2)
+                    row_item["Custo/km (R$)"] = round(c_km_ref, 3)
+                    row_item["Piloto"] = t.get("piloto", "-")
+                    row_item["Líquido (R$)"] = round(liq, 2)
+                    dur_t = t.get("duracao_min") or 0
+                    row_item["Líq./h (R$)"] = round(liq / (dur_t / 60.0), 2) if dur_t >= 10 else "-"
+                row_item["Obs."] = t.get("observacao", "") or ""
+                rows.append(row_item)
+            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
-    if papel != "piloto":
-        render_gerenciar_locais(db, user_key)
-
-    if turnos_filtrados:
-        st.subheader("Histórico de Turnos")
-        rows = []
-        for t in turnos_filtrados:
-            m_ref = motos_dict.get(t.get("moto_id"), moto_ativa)
-            _, _, c_km_ref = custos_do_turno(t, motos_dict, moto_ativa)
-            liq = t["bruto"] - (t["km"] * c_km_ref) - t.get("extras", 0.0)
-            row_item = {
-                "Data": t["data"], "Moto": m_ref["apelido"], "Origem": t["estabelecimento"],
-                "Km": t["km"]
-            }
-            row_item["Duração"] = formatar_duracao(t["duracao_min"]) if t.get("duracao_min") else "-"
-            if papel != "piloto":
-                row_item["Bruto (R$)"] = round(t["bruto"], 2)
-                row_item["Gastos (R$)"] = round(t.get("extras", 0.0), 2)
-                row_item["Custo/km (R$)"] = round(c_km_ref, 3)
-                row_item["Piloto"] = t.get("piloto", "-")
-                row_item["Líquido (R$)"] = round(liq, 2)
-                dur_t = t.get("duracao_min") or 0
-                row_item["Líq./h (R$)"] = round(liq / (dur_t / 60.0), 2) if dur_t >= 10 else "-"
-            row_item["Obs."] = t.get("observacao", "") or ""
-            rows.append(row_item)
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
         if papel != "piloto":
             render_edicao(db, user_key, papel, motos_dict, email_usuario, "turnos")
-with tab_sim:
+    if lancar_sub == "abastecimento":
+        render_aba_garagem(db, user_key, moto_ativa, custo_gas_km, custo_reserva_km, papel, empresa_info, partes=["abastecer"])
+    if lancar_sub == "manutencao":
+        render_aba_garagem(db, user_key, moto_ativa, custo_gas_km, custo_reserva_km, papel, empresa_info, partes=["oficina"])
+    if lancar_sub == "voz":
+        audio_gravado = st.audio_input("Toque no microfone e fale (ex: 'Coloquei 10 litros, deu 60 reais, hodômetro 81350')", key="voz_cmd")
+        if audio_gravado is not None:
+            audio_bytes = audio_gravado.getvalue()
+            if st.session_state.get("ultimo_audio_len") != len(audio_bytes):
+                with st.spinner("Ouvindo e interpretando lançamento..."):
+                    res_ia = interpretar_audio_gemini(audio_bytes, audio_gravado.type, int(moto_ativa["hodometro"]))
+                    st.session_state["voz_resultado"] = res_ia
+                    st.session_state["ultimo_audio_len"] = len(audio_bytes)
+
+        voz_res = st.session_state.get("voz_resultado")
+        if isinstance(voz_res, dict):
+            if "erro" in voz_res:
+                st.error(voz_res["erro"])
+            else:
+                st.info(f"🤖 **Entendi:** {voz_res.get('resumo', 'Lançamento identificado')} (Tipo: **{voz_res.get('tipo', '').upper()}**)")
+                tipo_v = voz_res.get("tipo", "")
+                odo_v = int(voz_res.get("hodometro") or moto_ativa["hodometro"])
+
+                if tipo_v == "abastecimento":
+                    cv1, cv2, cv3 = st.columns(3)
+                    v_litros = cv1.number_input("Litros", value=float(voz_res.get("litros") or 10.0), step=0.5, key="v_lit")
+                    v_valor = cv2.number_input("Valor Total (R$)", value=float(voz_res.get("valor_total") or 59.90), step=1.0, key="v_val")
+                    v_odo = cv3.number_input("Hodômetro", value=odo_v, step=1, key="v_odo_a")
+                    if st.button("✅ Confirmar Abastecimento por Voz", type="primary", use_container_width=True):
+                        db["abastecimentos"].append({
+                            "data": str(date.today()), "moto_id": moto_ativa["id"], "hodometro": int(v_odo),
+                            "litros": float(v_litros), "valor_pago": float(v_valor),
+                            "preco_litro": round(v_valor / max(v_litros, 0.1), 2),
+                            "posto": voz_res.get("posto_ou_oficina", "Via Voz"), "piloto": nome_usuario, "piloto_email": email_usuario
+                        })
+                        if int(v_odo) > int(moto_ativa["hodometro"]):
+                            moto_ativa["hodometro"] = int(v_odo)
+                        save_state(user_key, db)
+                        st.session_state.pop("voz_resultado", None)
+                        st.success("Abastecimento salvo!")
+                        st.rerun()
+
+                elif tipo_v == "turno":
+                    marca_voz = hashlib.md5(json.dumps(voz_res, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:10]
+                    if st.session_state.get("_voz_marca") != marca_voz or "voz_o_app" not in st.session_state:   # novo áudio (ou campos descartados ao sair da tela)
+                        limpar_prefixo("voz_o")
+                        ganho_app_voz = float(voz_res.get("ganho_app") or 0.0)
+                        ganho_estab_voz = float(voz_res.get("ganho_estab") or 0.0)
+                        tipo_origem, local_voz = classificar_origem_voz(db["locais"], voz_res.get("estabelecimento"))
+                        if tipo_origem == "apps":
+                            ganho_app_voz, ganho_estab_voz = ganho_app_voz + ganho_estab_voz, 0.0
+                        st.session_state["voz_o_app"] = ganho_app_voz
+                        if ganho_estab_voz > 0:
+                            st.session_state["voz_o_val_0"] = ganho_estab_voz
+                            if tipo_origem == "local":
+                                st.session_state["voz_o_loc_0"] = local_voz["nome"]
+                            elif tipo_origem == "particular":
+                                st.session_state["voz_o_loc_0"] = NOME_PARTICULAR
+                        st.session_state["_voz_marca"] = marca_voz
+                    v_km_fim = st.number_input("Km Final", value=odo_v, step=1, key="v_kmf")
+                    v_app, v_origens, erro_voz = render_origens(db, papel, user_key, "voz_o")
+                    if voz_res.get("estabelecimento"):
+                        st.caption(f"Entendi o local como: “{voz_res.get('estabelecimento')}”. Confira a origem acima.")
+                    if st.button("✅ Confirmar Turno por Voz", type="primary", use_container_width=True):
+                        dist_v = int(v_km_fim) - int(moto_ativa["hodometro"])
+                        if dist_v <= 0:
+                            st.error("Km Final precisa ser maior que o hodômetro atual.")
+                        elif erro_voz:
+                            st.error(erro_voz)
+                        else:
+                            registro_voz = {
+                                "data": str(date.today()), "moto_id": moto_ativa["id"], "piloto": nome_usuario, "piloto_email": email_usuario,
+                                "km_ini": int(moto_ativa["hodometro"]), "km_fim": int(v_km_fim), "km": dist_v,
+                                "extras": 0.0, "observacao": "", **congelar_custos(moto_ativa),
+                            }
+                            registro_voz.update(campos_de_ganho(v_app, v_origens))
+                            db["turnos"].append(registro_voz)
+                            moto_ativa["hodometro"] = int(v_km_fim)
+                            save_state(user_key, db)
+                            st.session_state.pop("voz_resultado", None)
+                            st.session_state.pop("_voz_marca", None)
+                            limpar_prefixo("voz_o")
+                            st.success("Turno salvo!")
+                            st.rerun()
+
+                elif tipo_v == "manutencao":
+                    cv1, cv2, cv3 = st.columns(3)
+                    v_comp = cv1.text_input("Serviço / Peça", value=str(voz_res.get("componente") or "Manutenção Geral"), key="v_comp")
+                    v_ofic = cv2.text_input("Oficina", value=str(voz_res.get("posto_ou_oficina") or "Não informada"), key="v_ofic")
+                    v_tot_m = cv3.number_input("Valor Total (R$)", value=float(voz_res.get("valor_total") or 0.0), step=5.0, key="v_tot_m")
+                    v_odo_m = st.number_input("Hodômetro (km)", value=odo_v, step=1, key="v_odo_m")
+                    if st.button("✅ Confirmar Manutenção por Voz", type="primary", use_container_width=True):
+                        db["manutencoes"].append({
+                            "data": str(date.today()), "moto_id": moto_ativa["id"], "hodometro": int(v_odo_m),
+                            "tipo": "preventiva", "componente": v_comp.strip() or "Serviço via Voz",
+                            "oficina": v_ofic.strip() or "Não informada", "valor_peca": float(v_tot_m),
+                            "valor_total": float(v_tot_m), "obs": f"[{nome_usuario}] {voz_res.get('resumo') or 'Via voz'}"
+                        })
+                        registrar_troca(moto_ativa, v_comp, int(v_odo_m), float(v_tot_m), atualizar_custo=(papel != "piloto"))
+                        if int(v_odo_m) > int(moto_ativa["hodometro"]):
+                            moto_ativa["hodometro"] = int(v_odo_m)
+                        save_state(user_key, db)
+                        st.session_state.pop("voz_resultado", None)
+                        st.success("Manutenção salva!")
+                        st.rerun()
+elif tela == "orcar":
     if papel == "piloto":
         sub_app = None
         sub_orc = st.container()
@@ -569,22 +576,22 @@ with tab_sim:
         link_whats = "https://" + "wa.me/" + "?text=" + urllib.parse.quote(msg_whats)
         st.link_button("📲 Enviar Orçamento no WhatsApp", link_whats, type="primary", use_container_width=True)
 
-from aba_garagem import render_aba_garagem
-from aba_clt import render_aba_clt
-
-with tab_garagem:
-    render_aba_garagem(db, user_key, moto_ativa, custo_gas_km, custo_reserva_km, papel, empresa_info)
-
-if tab_clt is not None:
-    with tab_clt:
-        if papel == "gestor":
-            render_relatorio_gerencial(db, motos_dict, moto_ativa)
+elif tela == "moto":
+    if papel == "gestor" and empresa_info:
+        render_convites_gestor(perfil, empresa_info)
+        render_equipe_gestor(empresa_info, db, user_key)
+    render_aba_garagem(db, user_key, moto_ativa, custo_gas_km, custo_reserva_km, papel, empresa_info,
+                       partes=["pecas"] if papel == "piloto" else ["pecas", "config"])
+elif tela == "paineis" and papel != "piloto":
+    if papel == "gestor":
+        render_relatorio_gerencial(db, motos_dict, moto_ativa)
+    else:
+        painel = st.radio("Painel", ["numeros", "clt"], horizontal=True, key="painel_autonomo", label_visibility="collapsed",
+                          format_func=lambda p: "📊 Meus números" if p == "numeros" else "⚖️ Termômetro CLT")
+        if painel == "numeros":
+            render_relatorio_gerencial(db, motos_dict, moto_ativa, papel=papel)
         else:
-            sub_rel, sub_clt = st.tabs(["📊 Meus números", "⚖️ Termômetro CLT"])
-            with sub_rel:
-                render_relatorio_gerencial(db, motos_dict, moto_ativa, papel=papel)
-            with sub_clt:
-                render_aba_clt(db, motos_dict, moto_ativa)
+            render_aba_clt(db, motos_dict, moto_ativa)
 
 st.divider()
 st.caption(f"Raio-X do Entregador • v{APP_VERSION} • ambiente: {st.secrets.get('APP_ENV', 'prod')}")

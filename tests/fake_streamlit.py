@@ -35,6 +35,8 @@ class FakeSt:
         self._apertados = set()
         self._registro = {}     # callbacks registrados na execução anterior (como o Streamlit real)
         self.entradas = {}      # valor "digitado" em campos sem chave, por rótulo
+        self._rend = set()      # chaves de widgets desenhados na execução atual
+        self._conhecidos = set()
 
     # ---- ciclo de execução ----
     def nova_execucao(self):
@@ -55,9 +57,17 @@ class FakeSt:
         raise Stop()
 
     # ---- campos ----
+    def fechar_execucao(self):
+        """Como o Streamlit real: o estado de widgets que NÃO foram desenhados nesta execução é descartado."""
+        for chave in self._conhecidos - self._rend:
+            self.session_state.pop(chave, None)
+        self._conhecidos = set(self._rend)
+        self._rend = set()
+
     def _campo(self, key, padrao, rotulo=None):
         if key is None:
             return self.entradas.get(rotulo, padrao)
+        self._rend.add(key)
         if key not in self.session_state:
             self.session_state[key] = padrao
         return self.session_state[key]
